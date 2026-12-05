@@ -105,6 +105,7 @@ public partial class MainWindow : Window, IDashboardHost
         InitUpdates();
         InitDropOverlay();
         if (data.Settings.ExplorerMenu) ExplorerMenu.Register(); // keeps it pointing at this copy
+        if (data.Settings.BrowserButton) Browsers.RegisterProtocol();
         InitTutorial();
         Dispatcher.InvokeAsync(AutoBackup, DispatcherPriority.ApplicationIdle);
         (data.Settings.AllView == "List" ? ViewList : ViewBoard).IsChecked = true;
@@ -375,6 +376,7 @@ public partial class MainWindow : Window, IDashboardHost
             }
             if (slowTicks % 30 == 0) foreach (var d in cards.OfType<DiskWidget>()) d.Refresh();
             if (slowTicks % 30 == 0) foreach (var w in cards.OfType<WeatherWidget>()) _ = UpdateWeatherAsync(w);
+            if (slowTicks % 300 == 0) foreach (var w in cards.OfType<SitesWidget>().GroupBy(s => s.Info).Select(g => g.First())) _ = UpdateSitesAsync(w);
             if (slowTicks % 30 == 0) foreach (var w in cards.OfType<SteamWidget>().GroupBy(s => s.Info).Select(g => g.First())) _ = UpdateSteamAsync(w);
             if (slowTicks % 2 == 0 && (quickSearch?.IsVisible == true || (IsVisible && WindowState != WindowState.Minimized) || display != null))
                 _ = RefreshRunningAsync();
@@ -461,6 +463,7 @@ public partial class MainWindow : Window, IDashboardHost
             "timer" => new TimerWidget(w),
             "clipboard" => new ClipboardWidget(w, clipHistory),
             "steam" => new SteamWidget(w),
+            "sites" => new SitesWidget(w),
             _ => new ClockWidget(w)
         };
         switch (card)
@@ -469,6 +472,10 @@ public partial class MainWindow : Window, IDashboardHost
             case HardwareWidget h: h.Update(hardware.Last); break;
             case NetworkWidget n: n.Update(network); break;
             case MixerWidget x: x.Update(lastMixer); break;
+            case SitesWidget sites:
+                if (sitesCache.TryGetValue(w.Id, out var cachedSites)) sites.Show(cachedSites.Sites, cachedSites.Browser);
+                else _ = UpdateSitesAsync(sites);
+                break;
             case SteamWidget steam:
                 steam.Show(steamCache.GetValueOrDefault(w.Id));
                 if (!steamCache.ContainsKey(w.Id)) _ = UpdateSteamAsync(steam);
@@ -862,7 +869,6 @@ public partial class MainWindow : Window, IDashboardHost
 
     // ----- websites
 
-    static readonly System.Net.Http.HttpClient iconClient = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     public void AddWebsite(string group)
     {
@@ -880,6 +886,40 @@ public partial class MainWindow : Window, IDashboardHost
         _ = FetchSiteIconAsync(entry);
     }
 
+    /// <summary>Adds a website tile (with its icon) unless it's already there.</summary>
+    AppEntry? AddWebsiteEntry(string url, string name, string group)
+    {
+        if (apps.FirstOrDefault(a => a.Path.Equals(url, StringComparison.OrdinalIgnoreCase)) is { } existing)
+        {
+            ShowToast($"{existing.Name} is already here.");
+            return null;
+        }
+        if (group.Length > 0 && !data.Categories.Contains(group, StringComparer.OrdinalIgnoreCase))
+        {
+            data.Categories.Add(group);
+            RebuildCategories();
+        }
+        var entry = new AppEntry { Name = name, Path = url, Category = group };
+        entry.RefreshState();
+        apps.Add(entry);
+        Save();
+        Refresh();
+        ShowToast($"Added {entry.Name}.");
+        _ = FetchSiteIconAsync(entry);
+        return entry;
+    }
+
+    /// <summary>Opens a web address in the default browser.</summary>
+    void OpenUrl(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex)
+        {
+            Log.Error("Open " + url, ex);
+            ShowToast("Couldn't open the browser: " + ex.Message);
+        }
+    }
+
     void AddWebsite_Click(object sender, RoutedEventArgs e) =>
         AddWebsite(current?.Kind == NavKind.Category ? current.Name : "");
 
@@ -888,15 +928,7 @@ public partial class MainWindow : Window, IDashboardHost
     {
         try
         {
-            var host = new Uri(entry.Path).Host;
-            var folder = System.IO.Path.Combine(Storage.Folder, "icons");
-            Directory.CreateDirectory(folder);
-            var file = System.IO.Path.Combine(folder, host + ".png");
-            if (!File.Exists(file))
-            {
-                var bytes = await iconClient.GetByteArrayAsync($"https://www.google.com/s2/favicons?domain={Uri.EscapeDataString(host)}&sz=128");
-                await File.WriteAllBytesAsync(file, bytes);
-            }
+            if (await Browsers.SiteIconAsync(new Uri(entry.Path).Host) is not { } file) return;
             entry.IconPath = file;
             entry.RefreshState();
             Save();
@@ -923,6 +955,7 @@ public partial class MainWindow : Window, IDashboardHost
             "timer" => new WidgetInfo { Cols = 3, Rows = 2 },
             "clipboard" => new WidgetInfo { Cols = 3, Rows = 3 },
             "steam" => new WidgetInfo { Cols = 3, Rows = 3 },
+            "sites" => new WidgetInfo { Cols = 5, Rows = 2 },
             _ => new WidgetInfo { Cols = 3, Rows = 1 }
         };
         info.Type = type;
@@ -1036,6 +1069,21 @@ public partial class MainWindow : Window, IDashboardHost
                     try { Clipboard.SetText(item.Text); ShowToast("Copied."); } catch { ShowToast("Couldn't copy, the clipboard is busy."); }
                 }
                 return;
+            case (SitesWidget sites, _) when action.StartsWith("open:"):
+                OpenSite(sites.Info, action[5..]);
+                return;
+            case (SitesWidget sites, _) when action.StartsWith("browser:"):
+                sites.Info.Browser = action[8..];
+                sitesCache.Remove(sites.Info.Id);
+                _ = UpdateSitesAsync(sites);
+                break;
+            case (SitesWidget sites, "refresh"):
+                _ = UpdateSitesAsync(sites);
+                return;
+            case (SitesWidget sites, _) when action.StartsWith("pin:"):
+                if (sitesCache.GetValueOrDefault(sites.Info.Id).Sites?.FirstOrDefault(t => t.Url == action[4..]) is { } site)
+                    AddWebsiteEntry(site.Url, site.Name, DefaultGroup());
+                return;
             case (SteamWidget steam, "connect"):
                 ConnectSteam(steam.Info);
                 break;
@@ -1089,6 +1137,46 @@ public partial class MainWindow : Window, IDashboardHost
         if (existing != null) clipHistory.Remove(existing);
         clipHistory.Insert(0, new ClipItem { Text = text });
         while (clipHistory.Count > 15) clipHistory.RemoveAt(clipHistory.Count - 1);
+    }
+
+    // ----- most visited sites
+
+    readonly Dictionary<string, (List<SiteTile> Sites, string Browser)> sitesCache = new();
+
+    public IReadOnlyList<BrowserInfo> InstalledBrowsers => Browsers.Installed();
+
+    async Task UpdateSitesAsync(SitesWidget widget)
+    {
+        var info = widget.Info;
+        var browser = Browsers.Find(info.Browser) ?? Browsers.Default();
+        if (browser == null) { widget.Show(new(), "", "No web browser found."); return; }
+        List<SiteVisit> visits;
+        try { visits = await Task.Run(() => Browsers.MostVisited(browser, 12)); }
+        catch (Exception ex)
+        {
+            Log.Warn($"Reading {browser.Name} history: {ex.Message}");
+            foreach (var w in AllCards().OfType<SitesWidget>().Where(w => w.Info == info))
+                w.Show(null, browser.Name, $"Couldn't read {browser.Name}'s history right now.");
+            return;
+        }
+
+        var tiles = visits.Select(v => new SiteTile { Name = v.Name, Url = v.Url, Host = v.Host }).ToList();
+        sitesCache[info.Id] = (tiles, browser.Name);
+        foreach (var w in AllCards().OfType<SitesWidget>().Where(w => w.Info == info)) w.Show(tiles, browser.Name);
+
+        // Icons arrive one by one (downloaded once, then kept in the Launcher folder).
+        foreach (var t in tiles)
+            if (await Browsers.SiteIconAsync(t.Host) is { } file) t.Icon = IconHelper.GetImage(file);
+    }
+
+    void OpenSite(WidgetInfo info, string url)
+    {
+        if ((Browsers.Find(info.Browser) ?? Browsers.Default()) is { } b)
+        {
+            try { Process.Start(Browsers.StartInfo(b, url, ""))?.Dispose(); return; }
+            catch (Exception ex) { Log.Error("Open site", ex); }
+        }
+        OpenUrl(url);
     }
 
     // ----- Steam friends
@@ -1272,10 +1360,12 @@ public partial class MainWindow : Window, IDashboardHost
     // ---------------------------------------------------------------- Adding
 
     /// <summary>Opens the picker: installed apps, games and running programs (or browse for a file).</summary>
-    void Add_Click(object sender, RoutedEventArgs e)
+    void Add_Click(object sender, RoutedEventArgs e) => OpenAddPrograms("installed");
+
+    void OpenAddPrograms(string startTab)
     {
         var group = current?.Kind == NavKind.Category ? current.Name : "";
-        var dlg = new AddProgramsWindow(apps, data.Categories, group) { Owner = this };
+        var dlg = new AddProgramsWindow(apps, data.Categories, group, startTab) { Owner = this };
         if (dlg.ShowDialog() != true) return;
 
         var target = dlg.GroupName.Length > 0 ? dlg.GroupName : DefaultGroup();
@@ -1295,6 +1385,7 @@ public partial class MainWindow : Window, IDashboardHost
             entry.RefreshState();
             apps.Add(entry);
             added++;
+            if (Browsers.IsWebAddress(entry.Path)) _ = FetchSiteIconAsync(entry); // bookmarks
         }
 
         if (dlg.BrowsedFiles.Length > 0)
@@ -1312,10 +1403,15 @@ public partial class MainWindow : Window, IDashboardHost
     /// <summary>Adds anything sent from File Explorer's "Add to Launcher" menu.</summary>
     public void AddQueuedPaths()
     {
-        var paths = ExplorerMenu.TakeQueued().Where(AppEntry.TargetExists).ToArray();
-        if (paths.Length == 0) return;
+        var queued = ExplorerMenu.TakeQueued();
+        // Pages sent by the browser's "Add to Launcher" button arrive as launcher://add?url=…&title=…
+        var links = queued.Select(Browsers.ParseAddLink).Where(l => l != null).Select(l => l!.Value).ToList();
+        var paths = queued.Where(q => Browsers.ParseAddLink(q) == null && !q.StartsWith(Browsers.Protocol + ":", StringComparison.OrdinalIgnoreCase))
+                          .Where(AppEntry.TargetExists).ToArray();
+        if (paths.Length == 0 && links.Count == 0) return;
         ShowFromTray();
-        AddPaths(paths);
+        foreach (var (url, title) in links) AddWebsiteEntry(url.ToString(), title, DefaultGroup());
+        if (paths.Length > 0) AddPaths(paths);
     }
 
     /// <summary>Ctrl+V: adds copied files and folders, or a copied web address.</summary>
@@ -1336,19 +1432,7 @@ public partial class MainWindow : Window, IDashboardHost
             if (File.Exists(text) || Directory.Exists(text)) { AddPaths(new[] { text }); return true; }
             if (text.Contains(' ') || WebsiteDialog.Parse(text) is not { } uri) return false;
 
-            var url = uri.ToString();
-            if (apps.Any(a => a.Path.Equals(url, StringComparison.OrdinalIgnoreCase))) { ShowToast("That website is already here."); return true; }
-            var entry = new AppEntry
-            {
-                Name = WebsiteDialog.NameFor(uri), Path = url,
-                Category = DefaultGroup()
-            };
-            entry.RefreshState();
-            apps.Add(entry);
-            Save();
-            Refresh();
-            ShowToast($"Added {entry.Name}.");
-            _ = FetchSiteIconAsync(entry);
+            AddWebsiteEntry(uri.ToString(), WebsiteDialog.NameFor(uri), DefaultGroup());
             return true;
         }
         catch { return false; }
@@ -1507,6 +1591,18 @@ public partial class MainWindow : Window, IDashboardHost
         try
         {
             var psi = new ProcessStartInfo(a.Path) { UseShellExecute = true, Arguments = a.Arguments };
+            // A website set to open in a particular browser, or in a private or app window.
+            if (Browsers.IsWebAddress(a.Path) && (a.Browser.Length > 0 || a.BrowserMode.Length > 0)
+                && (Browsers.Find(a.Browser) ?? Browsers.Default()) is { } browser)
+            {
+                Process.Start(Browsers.StartInfo(browser, a.Path, a.BrowserMode))?.Dispose();
+                a.LaunchCount++;
+                a.LastLaunched = DateTime.Now;
+                Save();
+                Refresh();
+                if (data.Settings.HideAfterLaunch) HideToTray();
+                return;
+            }
 
             var workDir = a.WorkingDirectory;
             if (string.IsNullOrWhiteSpace(workDir) && a.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
@@ -1557,7 +1653,7 @@ public partial class MainWindow : Window, IDashboardHost
     {
         if (quickSearch?.IsVisible == true) { quickSearch.Hide(); return; }
         quickSearch ??= new QuickSearchWindow(() => apps.Where(a => !a.IsMissing).ToList(),
-            (a, newCopy) => Launch(a, newCopy: newCopy), ShowFromTray);
+            (a, newCopy) => Launch(a, newCopy: newCopy), ShowFromTray, OpenUrl, () => data.Settings.SearchEngine);
         _ = RefreshRunningAsync();
         quickSearch.Open();
     }
@@ -2005,6 +2101,12 @@ public partial class MainWindow : Window, IDashboardHost
             pill.IsChecked = int.TryParse(pill.Tag as string, out var d) && d == NearestDim(s.BackgroundDim);
 
         AutoBackupSwitch.IsChecked = s.AutoBackup;
+        foreach (var pill in EnginePills.Children.OfType<RadioButton>()) pill.IsChecked = (pill.Tag as string) == s.SearchEngine;
+        BrowserButtonSwitch.IsChecked = s.BrowserButton;
+        BrowserButtonSteps.Visibility = s.BrowserButton ? Visibility.Visible : Visibility.Collapsed;
+        var browsers = Browsers.Installed();
+        BrowsersFoundText.Text = browsers.Count == 0 ? "No browsers found."
+            : $"Add bookmarked sites as tiles. Found: {string.Join(", ", browsers.Select(b => b.Name))}.";
         BackupDesc.Text = $"Keeps the last 20 copies in {Backup.Folder}. With OneDrive they follow you to a new PC.";
         LastBackupText.Text = s.LastBackup is { } lb ? $"Last backup: {lb:g}" : "No backups yet.";
 
@@ -2122,6 +2224,11 @@ public partial class MainWindow : Window, IDashboardHost
         }
         else if (box == HotkeySwitch) { s.HotkeyEnabled = on; RegisterCurrentHotkey(); }
         else if (box == AutoBackupSwitch) { s.AutoBackup = on; if (on) AutoBackup(); }
+        else if (box == BrowserButtonSwitch)
+        {
+            s.BrowserButton = on;
+            if (on) Browsers.RegisterProtocol(); else Browsers.UnregisterProtocol();
+        }
         else if (box == LockSwitch) { if (on != s.LockLayout) ToggleLock(); }
         else if (box == DisplaySwitch) { s.DisplayEnabled = on; ApplyDisplaySetting(); }
 
@@ -2302,6 +2409,27 @@ public partial class MainWindow : Window, IDashboardHost
         if (loadingSettings || sender is not RadioButton { Tag: string mode }) return;
         data.Settings.HotkeyOpens = mode;
         Save();
+    }
+
+    // ----- browser
+
+    void Engine_Checked(object sender, RoutedEventArgs e)
+    {
+        if (loadingSettings || sender is not RadioButton { Tag: string engine }) return;
+        data.Settings.SearchEngine = engine;
+        Save();
+    }
+
+    void ImportBookmarks_Click(object sender, RoutedEventArgs e) => OpenAddPrograms("bookmarks");
+
+    void CopyBookmarklet_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(Browsers.Bookmarklet);
+            ShowToast("Copied. Now paste it as a new bookmark in your browser.");
+        }
+        catch { ShowToast("Couldn't copy, the clipboard is busy. Try again."); }
     }
 
     // ----- backups and problem reports

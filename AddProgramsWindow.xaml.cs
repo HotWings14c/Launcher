@@ -24,13 +24,18 @@ public partial class AddProgramsWindow : Window
     public string[] BrowsedFiles { get; private set; } = Array.Empty<string>();
     public string GroupName => GroupBox.Text.Trim();
 
-    public AddProgramsWindow(IReadOnlyList<AppEntry> existing, IEnumerable<string> groups, string group)
+    public AddProgramsWindow(IReadOnlyList<AppEntry> existing, IEnumerable<string> groups, string group, string startTab = "installed")
     {
         InitializeComponent();
         this.existing = existing;
         GroupChips.ItemsSource = groups.ToList();
         GroupBox.Text = group;
-        Loaded += (_, _) => { FilterBox.Focus(); ShowTab("installed"); };
+        Loaded += (_, _) =>
+        {
+            FilterBox.Focus();
+            if (startTab == "bookmarks") TabBookmarks.IsChecked = true; // its Checked handler shows the tab
+            else ShowTab(startTab);
+        };
     }
 
     // ------------------------------------------------------------ Tabs and loading
@@ -38,7 +43,7 @@ public partial class AddProgramsWindow : Window
     void Tab_Checked(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded) return;
-        ShowTab(sender == TabGames ? "games" : sender == TabRunning ? "running" : "installed");
+        ShowTab(sender == TabGames ? "games" : sender == TabRunning ? "running" : sender == TabBookmarks ? "bookmarks" : "installed");
     }
 
     void ShowTab(string name)
@@ -51,6 +56,7 @@ public partial class AddProgramsWindow : Window
         {
             "games" => "Looking for your games…",
             "running" => "Checking what's open…",
+            "bookmarks" => "Reading your browsers' bookmarks…",
             _ => "Looking for your apps…"
         }, "");
         if (loading.Add(name)) _ = LoadAsync(name);
@@ -63,6 +69,7 @@ public partial class AddProgramsWindow : Window
         {
             "games" => AppDiscovery.Games(),
             "running" => AppDiscovery.Running(),
+            "bookmarks" => Browsers.Bookmarks(),
             _ => AppDiscovery.InstalledApps()
         });
 
@@ -125,11 +132,13 @@ public partial class AddProgramsWindow : Window
             {
                 "games" => "No games found",
                 "running" => "Nothing to add is open",
+                "bookmarks" => "No bookmarks found",
                 _ => "No apps found"
             }, tab switch
             {
                 "games" => "Steam, Epic Games and Riot games show up here. Xbox and Microsoft Store games are under Installed apps.",
                 "running" => "Open the program you want to add, then come back to this tab.",
+                "bookmarks" => "Bookmarks from Zen, Firefox, Chrome, Edge, Brave, Vivaldi and Opera show up here.",
                 _ => "Try Browse for a file instead."
             });
         else if (AppList.ItemsSource is ICollectionView view && view.IsEmpty)

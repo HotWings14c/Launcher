@@ -58,6 +58,8 @@ public class WidgetInfo : IslandLayout
     // Steam friends
     public string SteamId { get; set; } = "";
     public string SteamKey { get; set; } = "";
+    // Most visited sites: which browser's history ("" = the default browser)
+    public string Browser { get; set; } = "";
 }
 
 /// <summary>The "+N more" tile shown when a group has more programs than fit.</summary>
@@ -487,6 +489,44 @@ public class MixerWidget : WidgetCard
 }
 
 /// <summary>One day in the calendar grid.</summary>
+/// <summary>One site in the "Most visited" widget.</summary>
+public sealed class SiteTile : System.ComponentModel.INotifyPropertyChanged
+{
+    System.Windows.Media.ImageSource? icon;
+    public required string Name { get; init; }
+    public required string Url { get; init; }
+    public required string Host { get; init; }
+    public System.Windows.Media.ImageSource? Icon
+    {
+        get => icon;
+        set { icon = value; PropertyChanged?.Invoke(this, new(nameof(Icon))); }
+    }
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+}
+
+/// <summary>Your most-visited websites, read from a browser's history on this PC.</summary>
+public class SitesWidget : WidgetCard
+{
+    List<SiteTile> sites = new();
+    string message = "Loading…";
+    string browserName = "";
+
+    public SitesWidget(WidgetInfo info) : base(info) { }
+
+    public List<SiteTile> Sites => sites;
+    public string Message => message;
+    public string BrowserName => browserName;
+    public DateTime LastUpdate { get; set; }
+
+    public void Show(List<SiteTile>? list, string browser, string error = "")
+    {
+        if (list != null) sites = list;
+        browserName = browser;
+        message = error.Length > 0 ? error : sites.Count == 0 ? "No browsing history found yet." : "";
+        Notify(nameof(Sites), nameof(Message), nameof(BrowserName));
+    }
+}
+
 public sealed record CalendarDay(string Text, bool IsToday, bool InMonth);
 
 /// <summary>A month calendar with today highlighted.</summary>

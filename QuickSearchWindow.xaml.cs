@@ -13,7 +13,13 @@ public partial class QuickSearchWindow : Window
     public sealed class Hit : INotifyPropertyChanged
     {
         bool selected;
-        public required AppEntry Entry { get; init; }
+        /// <summary>A program, or null for a web search / web address row.</summary>
+        public AppEntry? Entry { get; init; }
+        public string Url { get; init; } = "";
+        public required string Title { get; init; }
+        public System.Windows.Media.ImageSource? Icon => Entry?.Icon;
+        public bool IsWeb => Entry == null;
+        public bool IsShortcut { get; init; }
         public string Detail { get; init; } = "";
         public bool IsSelected { get => selected; set { selected = value; PropertyChanged?.Invoke(this, new(nameof(IsSelected))); } }
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -22,15 +28,58 @@ public partial class QuickSearchWindow : Window
     readonly Func<IReadOnlyList<AppEntry>> apps;
     readonly Action<AppEntry, bool> launch;
     readonly Action openLauncher;
+    readonly Action<string> openUrl;
+    readonly Func<string> engine;
     List<Hit> hits = new();
     int selected;
 
-    public QuickSearchWindow(Func<IReadOnlyList<AppEntry>> apps, Action<AppEntry, bool> launch, Action openLauncher)
+    public QuickSearchWindow(Func<IReadOnlyList<AppEntry>> apps, Action<AppEntry, bool> launch, Action openLauncher,
+                             Action<string> openUrl, Func<string> engine)
     {
         InitializeComponent();
         this.apps = apps;
         this.launch = launch;
         this.openLauncher = openLauncher;
+        this.openUrl = openUrl;
+        this.engine = engine;
+    }
+
+    // Type one of these, a space, then what to look for: "yt lofi", "gh launcher".
+    static readonly (string Prefix, string Site, string Url)[] Shortcuts =
+    {
+        ("g", "Google", "https://www.google.com/search?q="),
+        ("yt", "YouTube", "https://www.youtube.com/results?search_query="),
+        ("gh", "GitHub", "https://github.com/search?q="),
+        ("w", "Wikipedia", "https://en.wikipedia.org/w/index.php?search="),
+        ("r", "Reddit", "https://www.reddit.com/search/?q="),
+        ("a", "Amazon", "https://www.amazon.com/s?k="),
+        ("maps", "Google Maps", "https://www.google.com/maps/search/"),
+    };
+
+    static string EngineUrl(string engine) => engine switch
+    {
+        "Bing" => "https://www.bing.com/search?q=",
+        "DuckDuckGo" => "https://duckduckgo.com/?q=",
+        "Brave" => "https://search.brave.com/search?q=",
+        _ => "https://www.google.com/search?q="
+    };
+
+    /// <summary>The web rows shown under the programs: a shortcut search, a web address, or a plain web search.</summary>
+    List<Hit> WebHits(string q)
+    {
+        var list = new List<Hit>();
+        var space = q.IndexOf(' ');
+        if (space > 0 && Shortcuts.FirstOrDefault(s => s.Prefix.Equals(q[..space], StringComparison.OrdinalIgnoreCase)) is { Site: not null } sc
+            && q[(space + 1)..].Trim() is { Length: > 0 } term)
+        {
+            list.Add(new Hit { Title = $"Search {sc.Site} for “{term}”", Url = sc.Url + Uri.EscapeDataString(term), Detail = sc.Site, IsShortcut = true });
+            return list;
+        }
+        if (!q.Contains(' ') && q.Contains('.') && WebsiteDialog.Parse(q) is { } uri)
+            list.Add(new Hit { Title = $"Go to {uri.Host}", Url = uri.ToString(), Detail = "Web address" });
+        var name = engine();
+        list.Add(new Hit { Title = $"Search {name} for “{q}”", Url = EngineUrl(name) + Uri.EscapeDataString(q), Detail = "Tip: yt, gh, w, r, a or maps before your words searches that site" });
+        return list;
     }
 
     /// <summary>Shows the box near the top of the screen the mouse is on, ready to type.</summary>
@@ -70,15 +119,23 @@ public partial class QuickSearchWindow : Window
                 .Select(x => x.a);
         }
 
-        hits = found.Take(8).Select(a => new Hit
+        hits = found.Take(q.Length == 0 ? 8 : 6).Select(a => new Hit
         {
             Entry = a,
+            Title = a.Name,
             Detail = a.Category.Length > 0 ? a.Category : q.Length == 0 ? "Recently opened" : ""
         }).ToList();
+        if (q.Length > 0)
+        {
+            // A shortcut search ("yt …") goes first, since that's clearly what was meant.
+            var web = WebHits(q);
+            if (web[0].IsShortcut) hits.Insert(0, web[0]);
+            else hits.AddRange(web);
+        }
         selected = 0;
         if (hits.Count > 0) hits[0].IsSelected = true;
         Results.ItemsSource = hits;
-        NoResults.Visibility = hits.Count == 0 && q.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoResults.Visibility = Visibility.Collapsed;
     }
 
     static int Score(string name, string q)
@@ -102,7 +159,8 @@ public partial class QuickSearchWindow : Window
     void Open(Hit hit, bool newCopy)
     {
         Hide();
-        launch(hit.Entry, newCopy);
+        if (hit.Entry != null) launch(hit.Entry, newCopy);
+        else openUrl(hit.Url);
     }
 
     void Window_PreviewKeyDown(object sender, KeyEventArgs e)

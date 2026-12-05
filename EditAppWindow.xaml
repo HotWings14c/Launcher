@@ -46,6 +46,16 @@
                 <TextBox x:Name="PathBox" Tag="Program, shortcut, folder or web address" LostFocus="PathBox_LostFocus" />
             </DockPanel>
 
+            <!-- Websites only: which browser, and what kind of window -->
+            <StackPanel x:Name="BrowserSection" Visibility="Collapsed">
+                <TextBlock Style="{StaticResource FieldLabel}" Text="Opens in" />
+                <WrapPanel x:Name="BrowserPills" />
+                <WrapPanel x:Name="ModePills" Margin="0,2,0,0" />
+                <TextBlock x:Name="ModeNote" Foreground="{DynamicResource SubTextBrush}" FontSize="12" TextWrapping="Wrap"
+                           Margin="0,2,0,0" Visibility="Collapsed"
+                           Text="App window only works in Chrome, Edge and similar browsers. This browser opens a new window instead." />
+            </StackPanel>
+
             <TextBlock Style="{StaticResource FieldLabel}" Text="Launch options (optional)" />
             <TextBox x:Name="ArgsBox" Tag="Command-line options, e.g. --fullscreen" />
 

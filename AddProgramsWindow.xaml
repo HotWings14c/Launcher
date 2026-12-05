@@ -43,6 +43,8 @@
                                      Checked="Tab_Checked" />
                         <RadioButton x:Name="TabRunning" Style="{StaticResource Pill}" GroupName="Source" Content="Running now"
                                      Checked="Tab_Checked" />
+                        <RadioButton x:Name="TabBookmarks" Style="{StaticResource Pill}" GroupName="Source" Content="Bookmarks"
+                                     Checked="Tab_Checked" />
                     </StackPanel>
                 </Border>
                 <TextBox x:Name="FilterBox" Style="{StaticResource SearchBox}" Tag="Search" Height="34" Margin="12,0,0,0"

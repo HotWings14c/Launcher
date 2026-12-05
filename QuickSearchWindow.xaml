@@ -30,7 +30,10 @@
                                 MouseLeftButtonUp="Row_MouseLeftButtonUp" MouseEnter="Row_MouseEnter">
                             <DockPanel>
                                 <Grid DockPanel.Dock="Left" Width="32" Height="32" Margin="0,0,12,0">
-                                    <Image Source="{Binding Entry.Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <TextBlock Text="&#xE774;" FontFamily="{StaticResource IconFont}" FontSize="20"
+                                               Foreground="{DynamicResource AccentHoverBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="{Binding IsWeb, Converter={StaticResource BoolToVis}}" />
                                 </Grid>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Border x:Name="RunningChip" CornerRadius="6" Padding="8,2" Margin="8,0,0,0"
@@ -41,7 +44,7 @@
                                                Foreground="{DynamicResource SubTextBrush}" Visibility="Hidden" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Entry.Name}" FontSize="14" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Title}" FontSize="14" TextTrimming="CharacterEllipsis" />
                                     <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource SubTextBrush}"
                                                TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
@@ -67,7 +70,8 @@
                 <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Open Launcher" Padding="12,6"
                         Click="OpenLauncher_Click" ToolTip="Show the full Launcher (Ctrl+Enter)" />
                 <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource SubTextBrush}"
-                           Text="↑ ↓ to choose · Enter to open · Shift+Enter for a new window · Esc to close" />
+                           Text="↑ ↓ to choose · Enter to open · Shift+Enter for a new window · Esc to close"
+                           TextTrimming="CharacterEllipsis" />
             </DockPanel>
         </StackPanel>
     </Border>

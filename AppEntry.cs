@@ -41,6 +41,11 @@ public class AppEntry : INotifyPropertyChanged
     [JsonIgnore] public bool IsRunning { get => isRunning; set => Set(ref isRunning, value); }
     bool isRunning;
 
+    /// <summary>Web addresses only: which browser opens it ("" = the default browser) and how
+    /// ("" normal, "window", "private" or "app").</summary>
+    public string Browser { get; set; } = "";
+    public string BrowserMode { get; set; } = "";
+
     /// <summary>Its own global keyboard shortcut (0 = none).</summary>
     public uint ShortcutModifiers { get; set; }
     public uint ShortcutKey { get; set; }

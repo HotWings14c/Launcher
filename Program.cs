@@ -22,6 +22,7 @@ public static class Program
             {
                 if (StartupManager.PointsAtThisCopy) StartupManager.Disable();
                 ExplorerMenu.Unregister();
+                Browsers.UnregisterProtocol();
             })
             .OnFirstRun(_ => JustInstalled = true)
             .Run();

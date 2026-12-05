@@ -9,6 +9,7 @@ public partial class EditAppWindow : Window
 {
     string iconPath, tileColor;
     uint shortcutMods, shortcutKey;
+    string browser, browserMode;
 
     public EditAppWindow(AppEntry entry, IEnumerable<string> categories)
     {
@@ -34,6 +35,9 @@ public partial class EditAppWindow : Window
             _ => $"Opened {entry.LaunchCount} times · last {entry.LastLaunched:g}"
         };
         UpdateIcon();
+        browser = entry.Browser;
+        browserMode = entry.BrowserMode;
+        BuildBrowserChoices();
         shortcutMods = entry.ShortcutModifiers;
         shortcutKey = entry.ShortcutKey;
         UpdateShortcut();
@@ -52,6 +56,9 @@ public partial class EditAppWindow : Window
         entry.RunAsAdmin = AdminSwitch.IsChecked == true;
         entry.IconPath = iconPath;
         entry.TileColor = tileColor;
+        var web = Browsers.IsWebAddress(entry.Path);
+        entry.Browser = web ? browser : "";
+        entry.BrowserMode = web ? browserMode : "";
         entry.ShortcutModifiers = shortcutKey == 0 ? 0 : shortcutMods;
         entry.ShortcutKey = shortcutKey;
     }
@@ -120,7 +127,44 @@ public partial class EditAppWindow : Window
 
     void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => DragMove();
 
-    void PathBox_LostFocus(object sender, RoutedEventArgs e) => UpdateIcon();
+    void PathBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        UpdateIcon();
+        UpdateBrowserSection();
+    }
+
+    // ----- browser choice for websites
+
+    void BuildBrowserChoices()
+    {
+        var defaultName = Browsers.Default()?.Name;
+        AddPill(BrowserPills, "Browser", "", defaultName != null ? $"Default ({defaultName})" : "Default", browser.Length == 0, v => browser = v);
+        foreach (var b in Browsers.Installed())
+            AddPill(BrowserPills, "Browser", b.Key, b.Name, b.Key.Equals(browser, StringComparison.OrdinalIgnoreCase), v => browser = v);
+        foreach (var (mode, label) in new[] { ("", "Normal"), ("window", "New window"), ("private", "Private"), ("app", "App window") })
+            AddPill(ModePills, "BrowserMode", mode, label, mode == browserMode, v => browserMode = v);
+        UpdateBrowserSection();
+    }
+
+    void AddPill(System.Windows.Controls.Panel panel, string group, string value, string label, bool isChecked, Action<string> set)
+    {
+        var pill = new System.Windows.Controls.RadioButton
+        {
+            Style = (Style)FindResource("Pill"), GroupName = group, Content = label, IsChecked = isChecked
+        };
+        pill.Checked += (_, _) => { set(value); UpdateBrowserSection(); };
+        panel.Children.Add(new System.Windows.Controls.Border
+        {
+            Style = (Style)FindResource("PillGroup"), Margin = new Thickness(0, 0, 6, 6), Child = pill
+        });
+    }
+
+    void UpdateBrowserSection()
+    {
+        BrowserSection.Visibility = Browsers.IsWebAddress(CleanPath(PathBox.Text)) ? Visibility.Visible : Visibility.Collapsed;
+        var chosen = Browsers.Find(browser) ?? Browsers.Default();
+        ModeNote.Visibility = browserMode == "app" && chosen is { CanOpenAsApp: false } ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     void Browse_Click(object sender, RoutedEventArgs e)
     {

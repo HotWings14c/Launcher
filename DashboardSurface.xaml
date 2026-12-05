@@ -874,6 +874,73 @@
             </Border>
         </DataTemplate>
 
+        <!-- Dashboard: most visited websites -->
+        <DataTemplate DataType="{x:Type local:SitesWidget}">
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+                    ContextMenuOpening="Card_ContextMenuOpening"
+                    AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
+                    Cursor="SizeAll"
+                    PreviewMouseLeftButtonDown="Card_PreviewMouseLeftButtonDown" PreviewMouseMove="Card_PreviewMouseMove"
+                    PreviewMouseLeftButtonUp="Card_PreviewMouseLeftButtonUp" LostMouseCapture="Card_LostMouseCapture">
+                <Border.ContextMenu>
+                    <ContextMenu />
+                </Border.ContextMenu>
+                <Grid Height="{Binding ContentHeight}">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding BrowserName}" FontSize="11" Margin="0,0,6,0"
+                                       Foreground="{DynamicResource SubTextBrush}" />
+                            <TextBlock Text="MOST VISITED" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SubTextBrush}" Margin="4,0,0,0" />
+                        </DockPanel>
+                        <Grid>
+                            <TextBlock Text="{Binding Message}" Foreground="{DynamicResource SubTextBrush}" TextWrapping="Wrap"
+                                       TextAlignment="Center" VerticalAlignment="Center" Margin="10,0" />
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Cursor="Arrow">
+                                <ItemsControl ItemsSource="{Binding Sites}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{StaticResource MiniTile}" Click="SiteOpen_Click" ToolTip="{Binding Url}"
+                                                    Width="{DynamicResource MiniCell}" Height="{DynamicResource MiniCell}">
+                                                <StackPanel VerticalAlignment="Center" Margin="4,2">
+                                                    <Grid Width="{DynamicResource MiniIcon}" Height="{DynamicResource MiniIcon}"
+                                                          Margin="0,0,0,6" HorizontalAlignment="Center">
+                                                        <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                        <TextBlock Text="&#xE774;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                                                   Foreground="{DynamicResource AccentHoverBrush}"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                                                                            <Setter Property="Visibility" Value="Visible" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Grid>
+                                                    <TextBlock Text="{Binding Name}" FontSize="11.5" TextAlignment="Center"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </DockPanel>
+                    <Thumb Style="{StaticResource ResizeGrip}" DragStarted="IslandGrip_DragStarted"
+                           DragDelta="IslandGrip_DragDelta" DragCompleted="IslandGrip_DragCompleted" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
     </UserControl.Resources>
 
     <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"

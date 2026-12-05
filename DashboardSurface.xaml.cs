@@ -14,6 +14,7 @@ public interface IDashboardHost
     bool LayoutLocked { get; }
     IReadOnlyList<PageInfo> Pages { get; }
     MediaService Media { get; }
+    IReadOnlyList<BrowserInfo> InstalledBrowsers { get; }
     AppEntry? FindApp(string id);
 
     void Launch(AppEntry app, bool admin = false, bool newCopy = false);
@@ -277,6 +278,12 @@ public partial class DashboardSurface : UserControl
             Host?.WidgetAction(widget, action);
     }
 
+    void SiteOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (Context<SiteTile>(sender) is { } site && CardOf<SitesWidget>(sender) is { } widget)
+            Host?.WidgetAction(widget, "open:" + site.Url);
+    }
+
     void ClipCopy_Click(object sender, RoutedEventArgs e)
     {
         if (Context<ClipItem>(sender) is { } item && CardOf<ClipboardWidget>(sender) is { } clip)
@@ -312,7 +319,7 @@ public partial class DashboardSurface : UserControl
             ("hardware", "Hardware monitor", ""), ("network", "Network speed", ""), ("disk", "Disk space", ""),
             ("mixer", "Volume mixer", ""), ("notes", "Notes", ""), ("todo", "To-do list", ""),
             ("calendar", "Calendar", "\uE787"), ("timer", "Timer", "\uE916"), ("clipboard", "Clipboard history", "\uE77F"),
-            ("steam", "Steam friends", "\uE7FC")
+            ("steam", "Steam friends", "\uE7FC"), ("sites", "Most visited sites", "\uE774")
         })
             widgets.Items.Add(Item(name, glyph, () => Host?.AddWidget(type, PageId)));
         menu.Items.Add(widgets);
@@ -415,6 +422,31 @@ public partial class DashboardSurface : UserControl
                 break;
             case ClipboardWidget clip:
                 menu.Items.Add(Item("Clear history", "\uE74D", () => Host?.WidgetAction(clip, "clear")));
+                break;
+            case SitesWidget sites:
+                if (Host != null)
+                {
+                    var fromMenu = SubMenu("Show sites from", "\uE774");
+                    var chosenBrowser = sites.Info.Browser;
+                    fromMenu.Items.Add(Item((chosenBrowser.Length == 0 ? "✓ " : "") + "Default browser", "", () => Host?.WidgetAction(sites, "browser:")));
+                    foreach (var br in Host.InstalledBrowsers)
+                    {
+                        var browserKey = br.Key;
+                        fromMenu.Items.Add(Item((browserKey == chosenBrowser ? "✓ " : "") + br.Name, "", () => Host?.WidgetAction(sites, "browser:" + browserKey)));
+                    }
+                    menu.Items.Add(fromMenu);
+                }
+                if (sites.Sites.Count > 0)
+                {
+                    var pinMenu = SubMenu("Add a site as a tile", "\uE718");
+                    foreach (var topSite in sites.Sites)
+                    {
+                        var siteUrl = topSite.Url;
+                        pinMenu.Items.Add(Item(topSite.Name, "", () => Host?.WidgetAction(sites, "pin:" + siteUrl)));
+                    }
+                    menu.Items.Add(pinMenu);
+                }
+                menu.Items.Add(Item("Refresh", "\uE72C", () => Host?.WidgetAction(sites, "refresh")));
                 break;
             case SteamWidget steam:
                 if (steam.IsConnected)

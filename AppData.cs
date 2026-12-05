@@ -38,6 +38,10 @@ public class AppSettings
     public string BackgroundImage { get; set; } = "";
     public int BackgroundDim { get; set; } = 45;
     public bool AutoBackup { get; set; } = true;
+    /// <summary>Quick search's "Search the web": Google, Bing, DuckDuckGo or Brave.</summary>
+    public string SearchEngine { get; set; } = "Google";
+    /// <summary>Lets the browser "Add to Launcher" button (launcher:// links) reach the Launcher.</summary>
+    public bool BrowserButton { get; set; } = true;
     public DateTime? LastBackup { get; set; }
 }
 

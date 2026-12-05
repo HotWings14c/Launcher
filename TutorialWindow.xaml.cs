@@ -59,7 +59,7 @@ public partial class TutorialWindow : Window
                 new[]
                 {
                     new Tip("", "Right-click an empty spot and choose Add widget."),
-                    new Tip("", "Pick from a clock, calendar, timer, weather, media controls, hardware monitor, network speed, disk space, volume mixer, notes, to-do list, clipboard history and Steam friends."),
+                    new Tip("", "Pick from a clock, calendar, timer, most visited sites, weather, media controls, hardware monitor, network speed, disk space, volume mixer, notes, to-do list, clipboard history and Steam friends."),
                     new Tip("", "Right-click a widget for its own options."),
                 }),
             new Step("", "Find anything fast",
@@ -70,6 +70,7 @@ public partial class TutorialWindow : Window
                     new Tip("", "Press Esc to clear the search. Press it again to hide the Launcher."),
                     new Tip("\uE7F4", "A small bar under a tile means it's already open. Clicking it switches to that window; hold Shift to open another."),
                     new Tip("\uE765", "Give a program its own keyboard shortcut: right-click it, choose Edit, then Keyboard shortcut."),
+                    new Tip("\uE774", "No match? Quick search offers a web search instead. Type yt, gh or w and a space first to search YouTube, GitHub or Wikipedia."),
                 }),
             new Step("", "Make it yours",
                 "Open Settings at the bottom of the sidebar to fine-tune everything.",
