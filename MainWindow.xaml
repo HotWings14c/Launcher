@@ -536,8 +536,7 @@
 
             <Border x:Name="Sidebar" Width="236" HorizontalAlignment="Left"
                     Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0"
-                    WindowChrome.IsHitTestVisibleInChrome="True"
-                    ContextMenuOpening="Sidebar_ContextMenuOpening" ContextMenuClosing="Sidebar_ContextMenuClosing">
+                    WindowChrome.IsHitTestVisibleInChrome="True">
                 <Border.RenderTransform>
                     <TranslateTransform x:Name="SidebarShift" />
                 </Border.RenderTransform>

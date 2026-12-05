@@ -1436,7 +1436,6 @@ public partial class MainWindow : Window, IDashboardHost
     const double SidebarWidth = 236;
     bool sidebarPinned;
     bool sidebarShown;
-    bool sidebarMenuOpen;
     int sidebarAwayTicks;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1499,7 +1498,7 @@ public partial class MainWindow : Window, IDashboardHost
     void SidebarTimer_Tick(object? sender, EventArgs e)
     {
         if (!IsVisible || WindowState == WindowState.Minimized) { HideSidebar(); return; }
-        if (sidebarMenuOpen || OwnedWindows.Count > 0) return;
+        if (openMenus > 0 || OwnedWindows.Count > 0) return;
 
         if (CursorIsOver(Sidebar) || CursorIsOver(EdgeZone) || CursorIsOver(MenuButton))
         {
@@ -1526,8 +1525,17 @@ public partial class MainWindow : Window, IDashboardHost
         Save();
     }
 
-    void Sidebar_ContextMenuOpening(object sender, ContextMenuEventArgs e) => sidebarMenuOpen = true;
-    void Sidebar_ContextMenuClosing(object sender, ContextMenuEventArgs e) => sidebarMenuOpen = false;
+    // Keep the sidebar out while one of its right-click menus is open. This counts menus that really opened:
+    // a right-click on a part of the sidebar with no menu used to leave it stuck open for good.
+    static int openMenus;
+
+    static MainWindow()
+    {
+        EventManager.RegisterClassHandler(typeof(ContextMenu), ContextMenu.OpenedEvent,
+            new RoutedEventHandler((_, _) => openMenus++));
+        EventManager.RegisterClassHandler(typeof(ContextMenu), ContextMenu.ClosedEvent,
+            new RoutedEventHandler((_, _) => openMenus = Math.Max(0, openMenus - 1)));
+    }
 
     // ---------------------------------------------------------------- Tray, hotkey and visibility
 
