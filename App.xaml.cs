@@ -10,6 +10,7 @@ public partial class App : System.Windows.Application
     const string MutexName = "Launcher.SingleInstance.7C5CFF";
     const string ShowEventName = "Launcher.ShowWindow.7C5CFF";
     const string ExitEventName = "Launcher.Exit.7C5CFF";
+    const string AddEventName = "Launcher.Add.7C5CFF";
 
     /// <summary>Start straight into the tray (used when restarting after an update).</summary>
     public const string HiddenArgument = "--hidden";
@@ -19,11 +20,24 @@ public partial class App : System.Windows.Application
 
     Mutex? mutex;
     bool ownsMutex;
-    EventWaitHandle? showEvent, exitEvent;
+    EventWaitHandle? showEvent, exitEvent, addEvent;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         mutex = new Mutex(true, MutexName, out ownsMutex);
+        // "Add to Launcher" from File Explorer starts us with --add <path>.
+        var pathsToAdd = ExplorerMenu.PathsFrom(e.Args);
+
+        if (!ownsMutex && pathsToAdd.Length > 0)
+        {
+            // Hand the paths to the Launcher that's already running, then quit.
+            ExplorerMenu.QueueForRunningCopy(pathsToAdd);
+            AllowSetForegroundWindow(-1);
+            Signal(AddEventName);
+            Shutdown();
+            return;
+        }
+
         if (!ownsMutex)
         {
             // A test run from Visual Studio takes over from the installed copy, so the two never
@@ -51,6 +65,7 @@ public partial class App : System.Windows.Application
 
         showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
         exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
+        addEvent = new EventWaitHandle(false, EventResetMode.AutoReset, AddEventName);
         base.OnStartup(e);
 
         var window = new MainWindow();
@@ -63,13 +78,18 @@ public partial class App : System.Windows.Application
         if ((startedByWindows && window.StartHiddenAtLogin) || restartedHidden) window.StartInTray();
         else window.Show();
 
+        // Anything passed in from File Explorer (or queued by a copy that started at the same moment).
+        if (pathsToAdd.Length > 0) ExplorerMenu.QueueForRunningCopy(pathsToAdd);
+        Dispatcher.InvokeAsync(window.AddQueuedPaths, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
         var listener = new Thread(() =>
         {
-            var handles = new WaitHandle[] { showEvent, exitEvent };
+            var handles = new WaitHandle[] { showEvent, exitEvent, addEvent };
             while (true)
             {
                 var which = WaitHandle.WaitAny(handles);
                 if (which == 0) Dispatcher.InvokeAsync(window.ShowFromTray);
+                else if (which == 2) Dispatcher.InvokeAsync(window.AddQueuedPaths);
                 else { Dispatcher.InvokeAsync(window.ExitApp); break; }
             }
         }) { IsBackground = true, Name = "Instance listener" };

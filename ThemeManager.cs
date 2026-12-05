@@ -28,7 +28,7 @@ public static class ThemeManager
         ["Light"] = new[] { "#ECEEF3", "#F7F8FB", "#FFFFFF", "#F1F3F8", "#F4F5F8", "#D5D8E1", "#15171D", "#555A6B",
                             "#E6E8EF", "#FFFFFF", "#FFFFFF", "#BFC3CE", "#9EA3B1", "#AEB2BF", "#555A6B" },
         // Frosted glass: see-through cards with thin light edges over a warm, blurred glow (BgBrush is drawn below).
-        ["Glass"] = new[] { "#0E0E11", "#E6141418", "#14FFFFFF", "#24FFFFFF", "#12FFFFFF", "#26FFFFFF", "#F4F2EF", "#A8A29C",
+        ["Glass"] = new[] { "#0E0E11", "#F5141418", "#14FFFFFF", "#24FFFFFF", "#12FFFFFF", "#26FFFFFF", "#F4F2EF", "#A8A29C",
                             "#16FFFFFF", "#F21B1B20", "#F21E1E23", "#33FFFFFF", "#55FFFFFF", "#38FFFFFF", "#E4E1DC" },
     };
 

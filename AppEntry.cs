@@ -45,7 +45,7 @@ public class AppEntry : INotifyPropertyChanged
     }
 
     public static bool TargetExists(string p) =>
-        p.Contains("://") || File.Exists(p) || Directory.Exists(p);
+        p.Contains("://") || p.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) || File.Exists(p) || Directory.Exists(p);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

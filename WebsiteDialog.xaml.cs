@@ -20,7 +20,7 @@ public partial class WebsiteDialog : Window
     public string Url { get; private set; } = "";
     public string SiteName { get; private set; } = "";
 
-    static Uri? Parse(string text)
+    internal static Uri? Parse(string text)
     {
         text = text.Trim();
         if (text.Length == 0) return null;
@@ -29,7 +29,7 @@ public partial class WebsiteDialog : Window
     }
 
     /// <summary>Suggests a name from the address: "youtube.com" becomes "YouTube"-ish "Youtube".</summary>
-    static string NameFor(Uri uri)
+    internal static string NameFor(Uri uri)
     {
         var host = uri.Host.StartsWith("www.") ? uri.Host[4..] : uri.Host;
         var main = host.Split('.')[0];

@@ -1,0 +1,147 @@
+<Window x:Class="Launcher.AddProgramsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Add programs" Width="720" Height="660"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Foreground="{DynamicResource TextBrush}" FontFamily="{StaticResource UiFont}" FontSize="13"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Border Margin="16" Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}"
+            BorderThickness="1" CornerRadius="16">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="28" ShadowDepth="0" Opacity="0.6" />
+        </Border.Effect>
+
+        <Grid Margin="24,18,24,20">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Header (drag to move) -->
+            <DockPanel Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8BB;" FontSize="11"
+                        VerticalAlignment="Top" Click="Cancel_Click" ToolTip="Close" />
+                <StackPanel>
+                    <TextBlock Text="Add programs" FontSize="20" FontWeight="SemiBold" />
+                    <TextBlock Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0"
+                               Text="Tick everything you want, then click Add. Programs already in your Launcher are marked." />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Tabs and search -->
+            <DockPanel Grid.Row="1" Margin="0,16,0,12">
+                <Border DockPanel.Dock="Left" Style="{StaticResource PillGroup}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="TabInstalled" Style="{StaticResource Pill}" GroupName="Source" Content="Installed apps"
+                                     IsChecked="True" Checked="Tab_Checked" />
+                        <RadioButton x:Name="TabGames" Style="{StaticResource Pill}" GroupName="Source" Content="Games"
+                                     Checked="Tab_Checked" />
+                        <RadioButton x:Name="TabRunning" Style="{StaticResource Pill}" GroupName="Source" Content="Running now"
+                                     Checked="Tab_Checked" />
+                    </StackPanel>
+                </Border>
+                <TextBox x:Name="FilterBox" Style="{StaticResource SearchBox}" Tag="Search" Height="34" Margin="12,0,0,0"
+                         TextChanged="FilterBox_TextChanged" />
+            </DockPanel>
+
+            <!-- The list -->
+            <Border Grid.Row="2" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}"
+                    BorderThickness="1" CornerRadius="10">
+                <Grid>
+                    <ItemsControl x:Name="AppList" VirtualizingStackPanel.IsVirtualizing="True"
+                                  VirtualizingStackPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True">
+                        <ItemsControl.Template>
+                            <ControlTemplate TargetType="ItemsControl">
+                                <ScrollViewer Focusable="False" Padding="4" VerticalScrollBarVisibility="Auto">
+                                    <ItemsPresenter />
+                                </ScrollViewer>
+                            </ControlTemplate>
+                        </ItemsControl.Template>
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border x:Name="Row" Background="Transparent" CornerRadius="8" Padding="10,6" Cursor="Hand"
+                                        MouseLeftButtonUp="Row_MouseLeftButtonUp">
+                                    <DockPanel>
+                                        <CheckBox DockPanel.Dock="Left" Style="{StaticResource TodoCheck}" VerticalAlignment="Center"
+                                                  IsChecked="{Binding IsChecked, Mode=TwoWay}" IsHitTestVisible="False" Margin="0,0,10,0" />
+                                        <Grid DockPanel.Dock="Left" Width="30" Height="30" Margin="0,0,12,0">
+                                            <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                        </Grid>
+                                        <Border x:Name="AddedChip" DockPanel.Dock="Right" CornerRadius="6" Padding="8,2" VerticalAlignment="Center"
+                                                Background="{DynamicResource SurfaceHoverBrush}" Visibility="Collapsed">
+                                            <TextBlock Text="Already added" FontSize="11" Foreground="{DynamicResource SubTextBrush}" />
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource SubTextBrush}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource NavHoverBrush}" />
+                                    </Trigger>
+                                    <DataTrigger Binding="{Binding AlreadyAdded}" Value="True">
+                                        <Setter TargetName="AddedChip" Property="Visibility" Value="Visible" />
+                                        <Setter TargetName="Row" Property="Opacity" Value="0.55" />
+                                        <Setter TargetName="Row" Property="Cursor" Value="Arrow" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- Loading / nothing found -->
+                    <StackPanel x:Name="Message" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="30">
+                        <TextBlock x:Name="MessageTitle" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                   Text="Looking for your apps…" />
+                        <TextBlock x:Name="MessageText" Foreground="{DynamicResource SubTextBrush}" Margin="0,6,0,0"
+                                   TextWrapping="Wrap" TextAlignment="Center" MaxWidth="380" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Group -->
+            <StackPanel Grid.Row="3" Margin="0,14,0,0">
+                <DockPanel>
+                    <TextBlock Text="Put them in a group" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBox x:Name="GroupBox" Tag="No group: type a new name or pick one" />
+                </DockPanel>
+                <ItemsControl x:Name="GroupChips" Margin="0,8,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource ChipButton}" Content="{Binding}" Click="GroupChip_Click" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!-- Buttons -->
+            <DockPanel Grid.Row="4" Margin="0,14,0,0">
+                <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Content="Browse for a file…" Click="Browse_Click"
+                        ToolTip="Pick any program, shortcut or file yourself" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Style="{StaticResource GhostButton}" Content="Cancel" Click="Cancel_Click" />
+                    <Button x:Name="AddButton" Style="{StaticResource AccentButton}" Content="Add" Margin="10,0,0,0"
+                            MinWidth="120" IsEnabled="False" Click="Add_Click" />
+                </StackPanel>
+            </DockPanel>
+        </Grid>
+    </Border>
+</Window>

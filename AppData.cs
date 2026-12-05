@@ -30,6 +30,8 @@ public class AppSettings
     public string Accent { get; set; } = "#7C5CFF";
     public string AccentBeforeGlass { get; set; } = "";
     public bool TutorialShown { get; set; }
+    /// <summary>"Add to Launcher" in File Explorer's right-click menu.</summary>
+    public bool ExplorerMenu { get; set; } = true;
 }
 
 public class AppData

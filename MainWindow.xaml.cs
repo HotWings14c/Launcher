@@ -103,6 +103,7 @@ public partial class MainWindow : Window, IDashboardHost
 
         InitDashboard();
         InitUpdates();
+        if (data.Settings.ExplorerMenu) ExplorerMenu.Register(); // keeps it pointing at this copy
         InitTutorial();
         (data.Settings.AllView == "List" ? ViewList : ViewBoard).IsChecked = true;
         ready = true;
@@ -1007,16 +1008,87 @@ public partial class MainWindow : Window, IDashboardHost
 
     // ---------------------------------------------------------------- Adding
 
+    /// <summary>Opens the picker: installed apps, games and running programs (or browse for a file).</summary>
     void Add_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog
+        var group = current?.Kind == NavKind.Category ? current.Name : "";
+        var dlg = new AddProgramsWindow(apps, data.Categories, group) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+
+        var target = dlg.GroupName;
+        if (target.Length > 0 && !data.Categories.Contains(target, StringComparer.OrdinalIgnoreCase))
         {
-            Title = "Add programs",
-            Filter = "Programs and shortcuts|*.exe;*.lnk;*.url;*.bat;*.cmd;*.appref-ms|All files|*.*",
-            Multiselect = true,
-            DereferenceLinks = false
-        };
-        if (dlg.ShowDialog(this) == true) AddPaths(dlg.FileNames);
+            data.Categories.Add(target);
+            RebuildCategories();
+        }
+
+        int added = 0;
+        string lastName = "";
+        foreach (var c in dlg.Selected)
+        {
+            if (apps.Any(c.Matches)) continue;
+            lastName = c.Name;
+            var entry = new AppEntry { Name = c.Name, Path = c.Path, Arguments = c.Arguments, IconPath = c.IconPath, Category = target };
+            entry.RefreshState();
+            apps.Add(entry);
+            added++;
+        }
+
+        if (dlg.BrowsedFiles.Length > 0)
+        {
+            if (added > 0) { Save(); Refresh(); }
+            AddPaths(dlg.BrowsedFiles, target);
+            return;
+        }
+        if (added == 0) return;
+        Save();
+        Refresh();
+        ShowToast(added == 1 ? $"Added {lastName}." : $"Added {added} programs.");
+    }
+
+    /// <summary>Adds anything sent from File Explorer's "Add to Launcher" menu.</summary>
+    public void AddQueuedPaths()
+    {
+        var paths = ExplorerMenu.TakeQueued().Where(AppEntry.TargetExists).ToArray();
+        if (paths.Length == 0) return;
+        ShowFromTray();
+        AddPaths(paths, "");
+    }
+
+    /// <summary>Ctrl+V: adds copied files and folders, or a copied web address.</summary>
+    bool PasteToAdd()
+    {
+        try
+        {
+            if (Clipboard.ContainsFileDropList())
+            {
+                var files = Clipboard.GetFileDropList().Cast<string>().ToArray();
+                if (files.Length == 0) return false;
+                AddPaths(files);
+                return true;
+            }
+            if (!Clipboard.ContainsText()) return false;
+            var text = Clipboard.GetText().Trim().Trim('"');
+            if (text.Length == 0 || text.Contains('\n')) return false;
+            if (File.Exists(text) || Directory.Exists(text)) { AddPaths(new[] { text }); return true; }
+            if (text.Contains(' ') || WebsiteDialog.Parse(text) is not { } uri) return false;
+
+            var url = uri.ToString();
+            if (apps.Any(a => a.Path.Equals(url, StringComparison.OrdinalIgnoreCase))) { ShowToast("That website is already here."); return true; }
+            var entry = new AppEntry
+            {
+                Name = WebsiteDialog.NameFor(uri), Path = url,
+                Category = current?.Kind == NavKind.Category ? current.Name : ""
+            };
+            entry.RefreshState();
+            apps.Add(entry);
+            Save();
+            Refresh();
+            ShowToast($"Added {entry.Name}.");
+            _ = FetchSiteIconAsync(entry);
+            return true;
+        }
+        catch { return false; }
     }
 
     void AddPaths(IEnumerable<string> paths, string? group = null)
@@ -1197,6 +1269,7 @@ public partial class MainWindow : Window, IDashboardHost
     {
         if (Keyboard.Modifiers != ModifierKeys.Control) return;
         if (e.Key == Key.F) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; }
+        else if (e.Key == Key.V && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase) e.Handled = PasteToAdd();
         else if (e.Key == Key.N) { Add_Click(this, new RoutedEventArgs()); e.Handled = true; }
         else if (e.Key is Key.D0 or Key.NumPad0 && Board.IsVisible) { Board.Zoom = 1; e.Handled = true; }
     }
@@ -1536,6 +1609,7 @@ public partial class MainWindow : Window, IDashboardHost
         CloseToTraySwitch.IsChecked = s.CloseToTray;
         HideAfterLaunchSwitch.IsChecked = s.HideAfterLaunch;
         AutoHideSwitch.IsChecked = !sidebarPinned;
+        ExplorerMenuSwitch.IsChecked = s.ExplorerMenu;
         LockSwitch.IsChecked = s.LockLayout;
         DisplaySwitch.IsChecked = s.DisplayEnabled;
         FillDisplayChoices();
@@ -1653,6 +1727,11 @@ public partial class MainWindow : Window, IDashboardHost
         else if (box == CloseToTraySwitch) s.CloseToTray = on;
         else if (box == HideAfterLaunchSwitch) s.HideAfterLaunch = on;
         else if (box == AutoHideSwitch) ApplySidebarPinned(!on);
+        else if (box == ExplorerMenuSwitch)
+        {
+            s.ExplorerMenu = on;
+            if (on) ExplorerMenu.Register(); else ExplorerMenu.Unregister();
+        }
         else if (box == HotkeySwitch) { s.HotkeyEnabled = on; RegisterCurrentHotkey(); }
         else if (box == LockSwitch) { if (on != s.LockLayout) ToggleLock(); }
         else if (box == DisplaySwitch) { s.DisplayEnabled = on; ApplyDisplaySetting(); }

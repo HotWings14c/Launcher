@@ -18,7 +18,11 @@ public static class Program
             // Keep "Start with Windows" pointing at the installed copy (it may still point at an older one).
             .OnAfterInstallFastCallback(_ => { if (StartupManager.IsEnabled) StartupManager.Enable(); })
             .OnAfterUpdateFastCallback(_ => { if (StartupManager.IsEnabled) StartupManager.Enable(); })
-            .OnBeforeUninstallFastCallback(_ => { if (StartupManager.PointsAtThisCopy) StartupManager.Disable(); })
+            .OnBeforeUninstallFastCallback(_ =>
+            {
+                if (StartupManager.PointsAtThisCopy) StartupManager.Disable();
+                ExplorerMenu.Unregister();
+            })
             .OnFirstRun(_ => JustInstalled = true)
             .Run();
 

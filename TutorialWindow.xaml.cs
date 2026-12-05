@@ -30,11 +30,11 @@ public partial class TutorialWindow : Window
                     new Tip("", "Closing the window keeps it running in the tray, next to the clock."),
                 }),
             new Step("", "Add your programs",
-                "Bring in anything you open often: programs, shortcuts, folders and websites.",
+                "Bring in anything you open often: programs, games, folders and websites.",
                 new[]
                 {
-                    new Tip("", "Drag .exe files, shortcuts or folders onto the window, or click Add program in the sidebar."),
-                    new Tip("", "For a website, right-click an empty spot and choose Add website."),
+                    new Tip("", "Click Add program in the sidebar and tick apps from the list: installed apps, your Steam, Epic and Riot games, or whatever's open right now."),
+                    new Tip("", "Or drag files onto the window, copy a file or web address and press Ctrl+V, or right-click it in File Explorer and choose Add to Launcher."),
                     new Tip("", "Right-click a tile to edit it, give it a picture or colour, or run it as administrator."),
                 }),
             new Step("", "Keep things in groups",

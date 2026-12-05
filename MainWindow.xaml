@@ -322,6 +322,15 @@
                                     <TextBlock Style="{StaticResource SettingDesc}" Text="Slide the sidebar out when you point at the left edge of the window." />
                                 </StackPanel>
                             </DockPanel>
+                            <Border Style="{StaticResource RowDivider}" />
+                            <DockPanel Style="{StaticResource SettingRow}">
+                                <CheckBox x:Name="ExplorerMenuSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                          VerticalAlignment="Center" Click="SettingSwitch_Click" />
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Add to Launcher in File Explorer" />
+                                    <TextBlock Style="{StaticResource SettingDesc}" Text="Right-click any program, shortcut or folder and choose Add to Launcher. On Windows 11 it's under Show more options." />
+                                </StackPanel>
+                            </DockPanel>
                             </StackPanel>
                         </Border>
 
