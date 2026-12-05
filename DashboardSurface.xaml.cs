@@ -16,7 +16,7 @@ public interface IDashboardHost
     MediaService Media { get; }
     AppEntry? FindApp(string id);
 
-    void Launch(AppEntry app, bool admin = false);
+    void Launch(AppEntry app, bool admin = false, bool newCopy = false);
     void ToggleFavorite(AppEntry app);
     void EditApp(AppEntry app);
     void OpenLocation(AppEntry app);
@@ -212,6 +212,7 @@ public partial class DashboardSurface : UserControl
 
     void Tile_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.Launch(a); }
     void Open_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.Launch(a); }
+    void NewWindow_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.Launch(a, newCopy: true); }
     void RunAdmin_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.Launch(a, true); }
     void Favorite_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.ToggleFavorite(a); }
     void Edit_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.EditApp(a); }
@@ -269,6 +270,19 @@ public partial class DashboardSurface : UserControl
         }
     }
 
+    /// <summary>Buttons inside widgets carry their action in Tag (e.g. "start", "min:5", "next").</summary>
+    void WidgetButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string action } && CardOf<WidgetCard>(sender) is { } widget)
+            Host?.WidgetAction(widget, action);
+    }
+
+    void ClipCopy_Click(object sender, RoutedEventArgs e)
+    {
+        if (Context<ClipItem>(sender) is { } item && CardOf<ClipboardWidget>(sender) is { } clip)
+            Host?.WidgetAction(clip, "copy:" + clip.History.IndexOf(item));
+    }
+
     void MixerMute_Click(object sender, RoutedEventArgs e)
     {
         if (Context<MixerRow>(sender) is { } row) row.Muted = !row.Muted;
@@ -296,7 +310,9 @@ public partial class DashboardSurface : UserControl
         {
             ("clock", "Clock", ""), ("weather", "Weather", ""), ("media", "Media controls", ""),
             ("hardware", "Hardware monitor", ""), ("network", "Network speed", ""), ("disk", "Disk space", ""),
-            ("mixer", "Volume mixer", ""), ("notes", "Notes", ""), ("todo", "To-do list", "")
+            ("mixer", "Volume mixer", ""), ("notes", "Notes", ""), ("todo", "To-do list", ""),
+            ("calendar", "Calendar", "\uE787"), ("timer", "Timer", "\uE916"), ("clipboard", "Clipboard history", "\uE77F"),
+            ("steam", "Steam friends", "\uE7FC")
         })
             widgets.Items.Add(Item(name, glyph, () => Host?.AddWidget(type, PageId)));
         menu.Items.Add(widgets);
@@ -361,7 +377,9 @@ public partial class DashboardSurface : UserControl
                 menu.Items.Add(Item("Add website here…", "", () => Host?.AddWebsite(island.Name)));
                 break;
             case AppCard single:
-                menu.Items.Add(Item("Open", "\uE8A7", () => Host?.Launch(single.App), bold: true));
+                menu.Items.Add(Item(single.App.IsRunning ? "Switch to it" : "Open", "\uE8A7", () => Host?.Launch(single.App), bold: true));
+                if (single.App.IsRunning)
+                    menu.Items.Add(Item("Open a new window", "\uE8A7", () => Host?.Launch(single.App, newCopy: true)));
                 menu.Items.Add(Item("Run as administrator", "\uE7EF", () => Host?.Launch(single.App, true)));
                 menu.Items.Add(Item(single.App.IsFavorite ? "Remove from favorites" : "Add to favorites", "\uE734",
                     () => Host?.ToggleFavorite(single.App)));
@@ -386,6 +404,26 @@ public partial class DashboardSurface : UserControl
                 break;
             case MixerWidget mixer:
                 menu.Items.Add(Item("Windows sound settings", "", () => Host?.WidgetAction(mixer, "settings")));
+                break;
+            case CalendarWidget cal:
+                menu.Items.Add(Item("Go to today", "\uE8D1", () => Host?.WidgetAction(cal, "today")));
+                break;
+            case TimerWidget timer:
+                menu.Items.Add(Item(timer.StartText, "\uE768", () => Host?.WidgetAction(timer, "start"), bold: true));
+                menu.Items.Add(Item("Reset", "\uE72C", () => Host?.WidgetAction(timer, "reset")));
+                menu.Items.Add(Item("Set minutes…", "\uE916", () => Host?.WidgetAction(timer, "custom")));
+                break;
+            case ClipboardWidget clip:
+                menu.Items.Add(Item("Clear history", "\uE74D", () => Host?.WidgetAction(clip, "clear")));
+                break;
+            case SteamWidget steam:
+                if (steam.IsConnected)
+                {
+                    menu.Items.Add(Item("Refresh", "\uE72C", () => Host?.WidgetAction(steam, "refresh")));
+                    menu.Items.Add(Item("Change Steam account…", "\uE77B", () => Host?.WidgetAction(steam, "connect")));
+                    menu.Items.Add(Item("Disconnect", "\uE8D8", () => Host?.WidgetAction(steam, "disconnect")));
+                }
+                else menu.Items.Add(Item("Connect Steam account…", "\uE77B", () => Host?.WidgetAction(steam, "connect"), bold: true));
                 break;
         }
         if (menu.Items.Count > 0) menu.Items.Add(Separator());

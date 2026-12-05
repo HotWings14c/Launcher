@@ -81,6 +81,17 @@
             <TextBlock Style="{StaticResource FieldLabel}" Text="Tile color" />
             <WrapPanel x:Name="TileColors" />
 
+            <TextBlock Style="{StaticResource FieldLabel}" Text="Keyboard shortcut" />
+            <StackPanel Orientation="Horizontal">
+                <Border Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                        CornerRadius="8" Padding="12,7" VerticalAlignment="Center" MinWidth="120">
+                    <TextBlock x:Name="ShortcutLabel" FontWeight="SemiBold" />
+                </Border>
+                <Button Style="{StaticResource GhostButton}" Content="Set…" Padding="12,8" Margin="8,0,0,0" Click="SetShortcut_Click" />
+                <Button x:Name="ClearShortcutButton" Style="{StaticResource GhostButton}" Content="Clear" Padding="12,8"
+                        Margin="8,0,0,0" Click="ClearShortcut_Click" />
+            </StackPanel>
+
             <CheckBox x:Name="AdminSwitch" Style="{StaticResource Switch}" Content="Always run as administrator" Margin="0,12,0,0" />
 
             <TextBlock x:Name="ErrorText" Foreground="{DynamicResource DangerBrush}" Margin="0,14,0,0"

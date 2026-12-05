@@ -13,8 +13,8 @@
             <DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity="0.55" />
         </Border.Effect>
         <StackPanel Margin="24,20,24,22">
-            <TextBlock Text="Change hotkey" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Text="Press the keys you want to use to show or hide the Launcher from anywhere. Include Ctrl, Alt or the Windows key."
+            <TextBlock x:Name="TitleText" Text="Change hotkey" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock x:Name="DescText" Text="Press the keys you want to use to show or hide the Launcher from anywhere. Include Ctrl, Alt or the Windows key."
                        Foreground="{DynamicResource SubTextBrush}" TextWrapping="Wrap" Margin="0,6,0,16" />
             <Border x:Name="KeysBox" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource AccentBrush}"
                     BorderThickness="1" CornerRadius="10" Padding="14" >

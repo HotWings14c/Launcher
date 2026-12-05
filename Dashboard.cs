@@ -42,7 +42,7 @@ public class TodoItem : INotifyPropertyChanged
 public class WidgetInfo : IslandLayout
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Type { get; set; } = "clock"; // clock, media, hardware, weather, notes, todo, disk, network, mixer
+    public string Type { get; set; } = "clock"; // clock, media, hardware, weather, notes, todo, disk, network, mixer, calendar, timer, clipboard, steam
     public bool ShowSeconds { get; set; }
     public bool Use24Hour { get; set; }
     // weather
@@ -53,6 +53,11 @@ public class WidgetInfo : IslandLayout
     // notes / to-do
     public string Text { get; set; } = "";
     public List<TodoItem> Todos { get; set; } = new();
+    // timer
+    public int TimerSeconds { get; set; } = 300;
+    // Steam friends
+    public string SteamId { get; set; } = "";
+    public string SteamKey { get; set; } = "";
 }
 
 /// <summary>The "+N more" tile shown when a group has more programs than fit.</summary>
@@ -478,5 +483,146 @@ public class MixerWidget : WidgetCard
             if (existing == null) Rows.Insert(Math.Min(i, Rows.Count), fresh[i]);
             else existing.Refresh(fresh[i]);
         }
+    }
+}
+
+/// <summary>One day in the calendar grid.</summary>
+public sealed record CalendarDay(string Text, bool IsToday, bool InMonth);
+
+/// <summary>A month calendar with today highlighted.</summary>
+public class CalendarWidget : WidgetCard
+{
+    DateTime month;
+    DateTime today;
+
+    public CalendarWidget(WidgetInfo info) : base(info) => GoToToday();
+
+    public string Title => month.ToString("MMMM yyyy");
+    public IReadOnlyList<string> WeekDays { get; } =
+        Enumerable.Range(0, 7).Select(i => System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat
+            .ShortestDayNames[((int)System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek + i) % 7]).ToList();
+    public List<CalendarDay> Days { get; private set; } = new();
+
+    public void GoToToday() { today = DateTime.Today; month = new DateTime(today.Year, today.Month, 1); Build(); }
+    public void Shift(int months) { month = month.AddMonths(months); Build(); }
+
+    /// <summary>Called every second; moves the highlight at midnight.</summary>
+    public void Tick() { if (DateTime.Today != today) { var showingToday = month.Month == today.Month && month.Year == today.Year; today = DateTime.Today; if (showingToday) month = new DateTime(today.Year, today.Month, 1); Build(); } }
+
+    void Build()
+    {
+        var first = (int)System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
+        var offset = ((int)month.DayOfWeek - first + 7) % 7;
+        var start = month.AddDays(-offset);
+        Days = Enumerable.Range(0, 42).Select(i => start.AddDays(i))
+            .Select(d => new CalendarDay(d.Day.ToString(), d == today, d.Month == month.Month)).ToList();
+        Notify(nameof(Title), nameof(Days));
+    }
+}
+
+/// <summary>A countdown timer with quick presets.</summary>
+public class TimerWidget : WidgetCard
+{
+    DateTime? endsAt;
+    TimeSpan? pausedLeft;
+    bool finished;
+
+    public TimerWidget(WidgetInfo info) : base(info) { }
+
+    public bool IsRunning => endsAt != null;
+    public bool IsFinished => finished;
+    public string StartText => IsRunning ? "Pause" : pausedLeft != null ? "Resume" : "Start";
+    TimeSpan Left => endsAt is { } e ? (e - DateTime.Now) : pausedLeft ?? TimeSpan.FromSeconds(Info.TimerSeconds);
+    public string Display
+    {
+        get
+        {
+            var left = Left < TimeSpan.Zero ? TimeSpan.Zero : Left;
+            var ceil = TimeSpan.FromSeconds(Math.Ceiling(left.TotalSeconds));
+            return ceil.TotalHours >= 1 ? ceil.ToString(@"h\:mm\:ss") : ceil.ToString(@"mm\:ss");
+        }
+    }
+    public double Progress => Info.TimerSeconds <= 0 ? 0 : Math.Clamp(1 - Left.TotalSeconds / Info.TimerSeconds, 0, 1) * 100;
+
+    public void SetMinutes(int minutes)
+    {
+        Info.TimerSeconds = minutes * 60;
+        Reset();
+    }
+
+    public void StartPause()
+    {
+        if (IsRunning) { pausedLeft = Left; endsAt = null; }
+        else { finished = false; endsAt = DateTime.Now + (pausedLeft ?? TimeSpan.FromSeconds(Info.TimerSeconds)); pausedLeft = null; }
+        Changed();
+    }
+
+    public void Reset() { endsAt = null; pausedLeft = null; finished = false; Changed(); }
+
+    /// <summary>Called every second. Returns true at the moment the timer reaches zero.</summary>
+    public bool Tick()
+    {
+        if (endsAt is not { } end) return false;
+        if (DateTime.Now >= end)
+        {
+            endsAt = null;
+            pausedLeft = null;
+            finished = true;
+            Changed();
+            return true;
+        }
+        Notify(nameof(Display), nameof(Progress));
+        return false;
+    }
+
+    void Changed() => Notify(nameof(Display), nameof(Progress), nameof(IsRunning), nameof(StartText), nameof(IsFinished));
+}
+
+/// <summary>Something copied recently.</summary>
+public sealed class ClipItem
+{
+    public required string Text { get; init; }
+    public string Preview
+    {
+        get
+        {
+            var t = Text.ReplaceLineEndings(" ").Trim();
+            return t.Length > 120 ? t[..120] + "…" : t;
+        }
+    }
+    public DateTime CopiedAt { get; init; } = DateTime.Now;
+    public string When => CopiedAt.ToString("t");
+}
+
+/// <summary>The last few things copied. Kept in memory only (never saved), since copies can include passwords.</summary>
+public class ClipboardWidget : WidgetCard
+{
+    // The template watches History.Count itself, so cards rebuilt often don't pile up event handlers.
+    public ClipboardWidget(WidgetInfo info, System.Collections.ObjectModel.ObservableCollection<ClipItem> history) : base(info) => History = history;
+
+    public System.Collections.ObjectModel.ObservableCollection<ClipItem> History { get; }
+}
+
+/// <summary>Steam friends who are online, and what they're playing.</summary>
+public class SteamWidget : WidgetCard
+{
+    List<SteamFriend> friends = new();
+    string message = "";
+
+    public SteamWidget(WidgetInfo info) : base(info) =>
+        message = IsConnected ? "Loading…" : "Right-click and choose Connect Steam account.";
+
+    public bool IsConnected => Info.SteamId.Length > 0 && Info.SteamKey.Length > 0;
+    public List<SteamFriend> Friends => friends;
+    public string Message => message;
+    public string Summary => friends.Count == 0 ? "" : $"{friends.Count} online";
+
+    public void Show(List<SteamFriend>? list, string error = "")
+    {
+        if (list != null) friends = list;
+        message = error.Length > 0 ? error
+                : !IsConnected ? "Right-click and choose Connect Steam account."
+                : friends.Count == 0 ? "No friends online right now." : "";
+        Notify(nameof(Friends), nameof(Message), nameof(Summary), nameof(IsConnected));
     }
 }

@@ -32,6 +32,13 @@ public class AppSettings
     public bool TutorialShown { get; set; }
     /// <summary>"Add to Launcher" in File Explorer's right-click menu.</summary>
     public bool ExplorerMenu { get; set; } = true;
+    /// <summary>What the global hotkey opens: "Search" (the quick search pop-up) or "Window".</summary>
+    public string HotkeyOpens { get; set; } = "Search";
+    /// <summary>A picture behind the board (stored in the Launcher folder), and how much it's darkened (0–90).</summary>
+    public string BackgroundImage { get; set; } = "";
+    public int BackgroundDim { get; set; } = 45;
+    public bool AutoBackup { get; set; } = true;
+    public DateTime? LastBackup { get; set; }
 }
 
 public class AppData
@@ -51,7 +58,7 @@ public static class Storage
 {
     public static readonly string Folder = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Launcher");
-    static readonly string FilePath = System.IO.Path.Combine(Folder, "apps.json");
+    public static readonly string FilePath = System.IO.Path.Combine(Folder, "apps.json");
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public static AppData Load()

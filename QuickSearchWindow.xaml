@@ -1,0 +1,74 @@
+<Window x:Class="Launcher.QuickSearchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Launcher search" Width="640" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" Topmost="True" ShowActivated="True"
+        Foreground="{DynamicResource TextBrush}" FontFamily="{StaticResource UiFont}" FontSize="13"
+        Deactivated="Window_Deactivated" PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Border Margin="20" Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}"
+            BorderThickness="1" CornerRadius="16">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="32" ShadowDepth="0" Opacity="0.6" />
+        </Border.Effect>
+        <StackPanel Margin="10">
+            <!-- Search box -->
+            <Grid Margin="6,4,6,6">
+                <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="18" VerticalAlignment="Center"
+                           Foreground="{DynamicResource AccentHoverBrush}" Margin="6,0,0,0" />
+                <TextBox x:Name="Query" FontSize="20" Margin="34,0,0,0" Padding="4,10" BorderThickness="0" Background="Transparent"
+                         Tag="Type to search your programs" TextChanged="Query_TextChanged" />
+            </Grid>
+            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,2,0,6" />
+
+            <!-- Results -->
+            <ItemsControl x:Name="Results">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border x:Name="Row" CornerRadius="10" Padding="10,7" Background="Transparent" Cursor="Hand"
+                                MouseLeftButtonUp="Row_MouseLeftButtonUp" MouseEnter="Row_MouseEnter">
+                            <DockPanel>
+                                <Grid DockPanel.Dock="Left" Width="32" Height="32" Margin="0,0,12,0">
+                                    <Image Source="{Binding Entry.Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Grid>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border x:Name="RunningChip" CornerRadius="6" Padding="8,2" Margin="8,0,0,0"
+                                            Background="{DynamicResource AccentSoftBrush}" Visibility="Collapsed">
+                                        <TextBlock Text="Open" FontSize="11" Foreground="{DynamicResource AccentHoverBrush}" />
+                                    </Border>
+                                    <TextBlock x:Name="EnterHint" Text="Enter ↵" FontSize="11" Margin="10,0,0,0"
+                                               Foreground="{DynamicResource SubTextBrush}" Visibility="Hidden" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Entry.Name}" FontSize="14" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource SubTextBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource NavHoverBrush}" />
+                                <Setter TargetName="EnterHint" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Entry.IsRunning}" Value="True">
+                                <Setter TargetName="RunningChip" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock x:Name="NoResults" Text="No matches" Margin="14,10" Foreground="{DynamicResource SubTextBrush}" Visibility="Collapsed" />
+
+            <!-- Footer -->
+            <DockPanel Margin="10,8,6,2">
+                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Open Launcher" Padding="12,6"
+                        Click="OpenLauncher_Click" ToolTip="Show the full Launcher (Ctrl+Enter)" />
+                <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource SubTextBrush}"
+                           Text="↑ ↓ to choose · Enter to open · Shift+Enter for a new window · Esc to close" />
+            </DockPanel>
+        </StackPanel>
+    </Border>
+</Window>

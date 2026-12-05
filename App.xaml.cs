@@ -18,6 +18,9 @@ public partial class App : System.Windows.Application
     [DllImport("user32.dll")]
     static extern bool AllowSetForegroundWindow(int processId);
 
+    /// <summary>Start a fresh copy once this one has quit (after restoring a backup).</summary>
+    public static bool RestartAfterExit { get; set; }
+
     Mutex? mutex;
     bool ownsMutex;
     EventWaitHandle? showEvent, exitEvent, addEvent;
@@ -62,6 +65,9 @@ public partial class App : System.Windows.Application
                 return;
             }
         }
+
+        Log.Hook(this);
+        Log.Info($"Started {typeof(App).Assembly.GetName().Version} {string.Join(' ', e.Args)}");
 
         showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
         exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
@@ -112,6 +118,11 @@ public partial class App : System.Windows.Application
     {
         if (ownsMutex) { try { mutex?.ReleaseMutex(); } catch { } }
         mutex?.Dispose();
+        if (RestartAfterExit && Environment.ProcessPath is { } exe)
+        {
+            try { System.Diagnostics.Process.Start(exe)?.Dispose(); }
+            catch (Exception ex) { Log.Error("Restart", ex); }
+        }
         base.OnExit(e);
     }
 }

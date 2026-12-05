@@ -65,6 +65,7 @@ public sealed class UpdateService
         }
         catch (Exception ex)
         {
+            Log.Warn("Update check: " + ex.Message);
             Status = manual ? $"Couldn't check for updates: {ex.Message}" : "Couldn't reach GitHub. It will try again later.";
         }
         finally

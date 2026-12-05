@@ -41,7 +41,7 @@ public partial class MainWindow : Window, IDashboardHost
     public MainWindow()
     {
         data = Storage.Load();
-        ThemeManager.Apply(data.Settings.Theme, data.Settings.Accent);
+        ApplyLook();
         InitializeComponent();
 
         foreach (var a in data.Apps) a.RefreshState();
@@ -106,6 +106,7 @@ public partial class MainWindow : Window, IDashboardHost
         InitDropOverlay();
         if (data.Settings.ExplorerMenu) ExplorerMenu.Register(); // keeps it pointing at this copy
         InitTutorial();
+        Dispatcher.InvokeAsync(AutoBackup, DispatcherPriority.ApplicationIdle);
         (data.Settings.AllView == "List" ? ViewList : ViewBoard).IsChecked = true;
         ready = true;
         RebuildCategories();
@@ -349,6 +350,13 @@ public partial class MainWindow : Window, IDashboardHost
         {
             var cards = AllCards().ToList();
             foreach (var clock in cards.OfType<ClockWidget>()) clock.Tick();
+            foreach (var cal in cards.OfType<CalendarWidget>()) cal.Tick();
+            foreach (var t in cards.OfType<TimerWidget>().GroupBy(t => t.Info).Select(g => g.ToList()))
+            {
+                var finished = false;
+                foreach (var copy in t) finished |= copy.Tick();
+                if (finished) TimerFinished(t[0]);
+            }
             if (cards.OfType<NetworkWidget>().Any())
             {
                 network.Sample();
@@ -367,6 +375,9 @@ public partial class MainWindow : Window, IDashboardHost
             }
             if (slowTicks % 30 == 0) foreach (var d in cards.OfType<DiskWidget>()) d.Refresh();
             if (slowTicks % 30 == 0) foreach (var w in cards.OfType<WeatherWidget>()) _ = UpdateWeatherAsync(w);
+            if (slowTicks % 30 == 0) foreach (var w in cards.OfType<SteamWidget>().GroupBy(s => s.Info).Select(g => g.First())) _ = UpdateSteamAsync(w);
+            if (slowTicks % 2 == 0 && (quickSearch?.IsVisible == true || (IsVisible && WindowState != WindowState.Minimized) || display != null))
+                _ = RefreshRunningAsync();
         };
         slowTimer.Start();
 
@@ -446,6 +457,10 @@ public partial class MainWindow : Window, IDashboardHost
             "disk" => new DiskWidget(w),
             "network" => new NetworkWidget(w),
             "mixer" => new MixerWidget(w),
+            "calendar" => new CalendarWidget(w),
+            "timer" => new TimerWidget(w),
+            "clipboard" => new ClipboardWidget(w, clipHistory),
+            "steam" => new SteamWidget(w),
             _ => new ClockWidget(w)
         };
         switch (card)
@@ -454,6 +469,10 @@ public partial class MainWindow : Window, IDashboardHost
             case HardwareWidget h: h.Update(hardware.Last); break;
             case NetworkWidget n: n.Update(network); break;
             case MixerWidget x: x.Update(lastMixer); break;
+            case SteamWidget steam:
+                steam.Show(steamCache.GetValueOrDefault(w.Id));
+                if (!steamCache.ContainsKey(w.Id)) _ = UpdateSteamAsync(steam);
+                break;
             case WeatherWidget weather:
                 weather.Show(weatherCache.GetValueOrDefault(w.Id));
                 if (!weatherCache.ContainsKey(w.Id)) _ = UpdateWeatherAsync(weather);
@@ -671,7 +690,7 @@ public partial class MainWindow : Window, IDashboardHost
     {
         var list = island.Apps.Where(a => !a.IsMissing).ToList();
         if (list.Count == 0) { ShowToast("There's nothing to open in this group."); return; }
-        foreach (var a in list) Launch(a);
+        foreach (var a in list.Where(a => !a.IsRunning)) Launch(a);
         ShowToast(list.Count == 1 ? $"Opening {list[0].Name}." : $"Opening {list.Count} programs from “{island.Name}”.");
     }
 
@@ -784,12 +803,14 @@ public partial class MainWindow : Window, IDashboardHost
     {
         var dlg = new EditAppWindow(a, data.Categories) { Owner = this };
         if (dlg.ShowDialog() != true) return;
+        var oldShortcut = (a.ShortcutModifiers, a.ShortcutKey);
         dlg.ApplyTo(a);
         a.RefreshState();
         if (a.Category.Length > 0 && !data.Categories.Contains(a.Category, StringComparer.OrdinalIgnoreCase))
             data.Categories.Add(a.Category);
         RebuildCategories();
         Save();
+        if (oldShortcut != (a.ShortcutModifiers, a.ShortcutKey)) RefreshAppShortcuts(a.HasShortcut ? a : null);
     }
 
     public void OpenLocation(AppEntry a)
@@ -805,15 +826,17 @@ public partial class MainWindow : Window, IDashboardHost
         apps.Remove(a);
         Save();
         Refresh();
+        if (a.HasShortcut) RegisterAppShortcuts();
         ShowToast($"Removed {a.Name}.", "Undo", () =>
         {
             apps.Insert(Math.Min(index, apps.Count), a);
             Save();
             Refresh();
+            if (a.HasShortcut) RegisterAppShortcuts();
         });
     }
 
-    void IDashboardHost.Launch(AppEntry app, bool admin) => Launch(app, admin);
+    void IDashboardHost.Launch(AppEntry app, bool admin, bool newCopy) => Launch(app, admin, newCopy);
 
     public void MoveToGroup(AppEntry app, string group)
     {
@@ -896,6 +919,10 @@ public partial class MainWindow : Window, IDashboardHost
             "disk" => new WidgetInfo { Cols = 4, Rows = 2 },
             "network" => new WidgetInfo { Cols = 4, Rows = 1 },
             "mixer" => new WidgetInfo { Cols = 5, Rows = 3 },
+            "calendar" => new WidgetInfo { Cols = 4, Rows = 3 },
+            "timer" => new WidgetInfo { Cols = 3, Rows = 2 },
+            "clipboard" => new WidgetInfo { Cols = 3, Rows = 3 },
+            "steam" => new WidgetInfo { Cols = 3, Rows = 3 },
             _ => new WidgetInfo { Cols = 3, Rows = 1 }
         };
         info.Type = type;
@@ -916,6 +943,8 @@ public partial class MainWindow : Window, IDashboardHost
         }
         Refresh();
         if (type == "weather") _ = LocateWeatherAsync(info);
+        if (type == "clipboard") StartClipboardWatch();
+        if (type == "steam") ConnectSteam(info);
         if (type == "mixer") { lastMixer = AudioMixer.Read(); foreach (var m in AllCards().OfType<MixerWidget>()) m.Update(lastMixer); }
     }
 
@@ -926,11 +955,13 @@ public partial class MainWindow : Window, IDashboardHost
         data.Widgets.Remove(info);
         Save();
         Refresh();
+        StopClipboardWatchIfUnused();
         ShowToast("Widget removed.", "Undo", () =>
         {
             data.Widgets.Insert(Math.Min(index, data.Widgets.Count), info);
             Save();
             Refresh();
+            StartClipboardWatch();
         });
     }
 
@@ -969,8 +1000,148 @@ public partial class MainWindow : Window, IDashboardHost
             case (MixerWidget, "settings"):
                 Process.Start(new ProcessStartInfo("ms-settings:apps-volume") { UseShellExecute = true })?.Dispose();
                 break;
+            case (CalendarWidget cal, "today"):
+                cal.GoToToday();
+                break;
+            case (CalendarWidget cal, "prev"):
+                cal.Shift(-1);
+                return;
+            case (CalendarWidget cal, "next"):
+                cal.Shift(1);
+                return;
+            case (TimerWidget t, "start"):
+                t.StartPause();
+                return;
+            case (TimerWidget t, "reset"):
+                t.Reset();
+                return;
+            case (TimerWidget t, _) when action.StartsWith("min:") && int.TryParse(action[4..], out var minutes):
+                t.SetMinutes(minutes);
+                break;
+            case (TimerWidget t, "custom"):
+                var text = InputDialog.Ask(this, "Timer", "Minutes", (t.Info.TimerSeconds / 60).ToString())?.Trim();
+                if (double.TryParse(text, out var m) && m > 0 && m <= 24 * 60)
+                {
+                    t.Info.TimerSeconds = (int)Math.Round(m * 60);
+                    t.Reset();
+                }
+                break;
+            case (ClipboardWidget, "clear"):
+                clipHistory.Clear();
+                return;
+            case (ClipboardWidget, _) when action.StartsWith("copy:") && int.TryParse(action[5..], out var index):
+                if (index >= 0 && index < clipHistory.Count)
+                {
+                    var item = clipHistory[index];
+                    try { Clipboard.SetText(item.Text); ShowToast("Copied."); } catch { ShowToast("Couldn't copy, the clipboard is busy."); }
+                }
+                return;
+            case (SteamWidget steam, "connect"):
+                ConnectSteam(steam.Info);
+                break;
+            case (SteamWidget steam, "refresh"):
+                _ = UpdateSteamAsync(steam);
+                return;
+            case (SteamWidget steam, "disconnect"):
+                steam.Info.SteamId = steam.Info.SteamKey = "";
+                steamCache.Remove(steam.Info.Id);
+                foreach (var s in AllCards().OfType<SteamWidget>().Where(s => s.Info == steam.Info)) s.Show(new());
+                break;
         }
         Save();
+    }
+
+    // ----- clipboard history (kept in memory only, never saved)
+
+    readonly ObservableCollection<ClipItem> clipHistory = new();
+    bool clipboardWatching;
+    const int WM_CLIPBOARDUPDATE = 0x031D;
+    [DllImport("user32.dll")] static extern bool AddClipboardFormatListener(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+
+    void StartClipboardWatch()
+    {
+        if (clipboardWatching || !data.Widgets.Any(w => w.Type == "clipboard")) return;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        clipboardWatching = AddClipboardFormatListener(hwnd);
+    }
+
+    void StopClipboardWatchIfUnused()
+    {
+        if (!clipboardWatching || data.Widgets.Any(w => w.Type == "clipboard")) return;
+        RemoveClipboardFormatListener(new WindowInteropHelper(this).Handle);
+        clipboardWatching = false;
+        clipHistory.Clear();
+    }
+
+    void ClipboardChanged()
+    {
+        string text;
+        try
+        {
+            if (!Clipboard.ContainsText()) return;
+            text = Clipboard.GetText();
+        }
+        catch { return; } // another program has the clipboard open
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 100_000) return;
+        var existing = clipHistory.FirstOrDefault(c => c.Text == text);
+        if (existing != null) clipHistory.Remove(existing);
+        clipHistory.Insert(0, new ClipItem { Text = text });
+        while (clipHistory.Count > 15) clipHistory.RemoveAt(clipHistory.Count - 1);
+    }
+
+    // ----- Steam friends
+
+    readonly Dictionary<string, List<SteamFriend>?> steamCache = new();
+
+    void ConnectSteam(WidgetInfo info)
+    {
+        ShowToast("You need your Steam profile link and a free Web API key.", "Get a key", () =>
+            Process.Start(new ProcessStartInfo("https://steamcommunity.com/dev/apikey") { UseShellExecute = true })?.Dispose());
+        var key = InputDialog.Ask(this, "Steam friends", "Steam Web API key (from steamcommunity.com/dev/apikey)", info.SteamKey)?.Trim();
+        if (string.IsNullOrEmpty(key)) return;
+        var profile = InputDialog.Ask(this, "Steam friends", "Your Steam profile link or Steam ID", info.SteamId)?.Trim();
+        if (string.IsNullOrEmpty(profile)) return;
+        _ = ConnectSteamAsync(info, profile, key);
+    }
+
+    async Task ConnectSteamAsync(WidgetInfo info, string profile, string key)
+    {
+        try
+        {
+            var id = await SteamService.ResolveIdAsync(profile, key);
+            if (id == null) { ShowToast("Couldn't find that Steam profile."); return; }
+            info.SteamId = id;
+            info.SteamKey = key;
+            Save();
+            foreach (var s in AllCards().OfType<SteamWidget>().Where(s => s.Info == info)) await UpdateSteamAsync(s);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Steam connect", ex);
+            ShowToast("Couldn't reach Steam. Check the API key and try again.");
+        }
+    }
+
+    async Task UpdateSteamAsync(SteamWidget widget)
+    {
+        var info = widget.Info;
+        if (!widget.IsConnected) { widget.Show(new()); return; }
+        List<SteamFriend>? list = null;
+        var error = "";
+        try { list = await SteamService.OnlineFriendsAsync(info.SteamId, info.SteamKey); }
+        catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+        {
+            error = "Steam didn't accept the key, or your friends list is private.";
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Steam refresh: " + ex.Message);
+            error = "Couldn't reach Steam.";
+        }
+        if (list != null) steamCache[info.Id] = list;
+        foreach (var s in AllCards().OfType<SteamWidget>().Where(s => s.Info == info)) s.Show(list ?? steamCache.GetValueOrDefault(info.Id), error);
     }
 
     async Task LocateWeatherAsync(WidgetInfo info)
@@ -1267,6 +1438,7 @@ public partial class MainWindow : Window, IDashboardHost
 
     void Tile_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Launch(a); }
     void Open_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Launch(a); }
+    void NewWindow_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Launch(a, newCopy: true); }
     void RunAdmin_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Launch(a, forceAdmin: true); }
 
     void Favorite_Click(object sender, RoutedEventArgs e)
@@ -1283,12 +1455,14 @@ public partial class MainWindow : Window, IDashboardHost
         var dlg = new EditAppWindow(a, data.Categories) { Owner = this };
         if (dlg.ShowDialog() != true) return;
 
+        var oldShortcut = (a.ShortcutModifiers, a.ShortcutKey);
         dlg.ApplyTo(a);
         a.RefreshState();
         if (a.Category.Length > 0 && !data.Categories.Contains(a.Category, StringComparer.OrdinalIgnoreCase))
             data.Categories.Add(a.Category);
         RebuildCategories();
         Save();
+        if (oldShortcut != (a.ShortcutModifiers, a.ShortcutKey)) RefreshAppShortcuts(a.HasShortcut ? a : null);
     }
 
     void Location_Click(object sender, RoutedEventArgs e)
@@ -1309,18 +1483,27 @@ public partial class MainWindow : Window, IDashboardHost
         apps.Remove(a);
         Save();
         Refresh();
+        if (a.HasShortcut) RegisterAppShortcuts();
         ShowToast($"Removed {a.Name}.", "Undo", () =>
         {
             apps.Insert(Math.Min(index, apps.Count), a);
             Save();
             Refresh();
+            if (a.HasShortcut) RegisterAppShortcuts();
         });
     }
 
-    void Launch(AppEntry a, bool forceAdmin = false)
+    void Launch(AppEntry a, bool forceAdmin = false, bool newCopy = false)
     {
         // Ignore a second click that lands right after the first (double-clicking a tile).
         if (a.LastLaunched is { } last && (DateTime.Now - last).TotalSeconds < 1.5) return;
+        // Already open? Switch to it instead of starting another copy (hold Shift for a new one).
+        newCopy |= Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+        if (a.IsRunning && !newCopy && !forceAdmin && running.SwitchTo(a))
+        {
+            if (data.Settings.HideAfterLaunch) HideToTray();
+            return;
+        }
         try
         {
             var psi = new ProcessStartInfo(a.Path) { UseShellExecute = true, Arguments = a.Arguments };
@@ -1347,8 +1530,68 @@ public partial class MainWindow : Window, IDashboardHost
         }
         catch (Exception ex)
         {
+            Log.Error($"Launch {a.Path}", ex);
             ShowToast($"Couldn't open {a.Name}: {ex.Message}");
         }
+    }
+
+    // ----- running programs
+
+    readonly RunningTracker running = new();
+    bool runningBusy;
+
+    async Task RefreshRunningAsync()
+    {
+        if (runningBusy) return;
+        runningBusy = true;
+        try { await running.RefreshAsync(apps.ToList()); }
+        catch (Exception ex) { Log.Warn("Running check: " + ex.Message); }
+        finally { runningBusy = false; }
+    }
+
+    // ----- quick search
+
+    QuickSearchWindow? quickSearch;
+
+    void ToggleQuickSearch()
+    {
+        if (quickSearch?.IsVisible == true) { quickSearch.Hide(); return; }
+        quickSearch ??= new QuickSearchWindow(() => apps.Where(a => !a.IsMissing).ToList(),
+            (a, newCopy) => Launch(a, newCopy: newCopy), ShowFromTray);
+        _ = RefreshRunningAsync();
+        quickSearch.Open();
+    }
+
+    // ----- keyboard shortcuts for single programs
+
+    const int ShortcutIdBase = 0x6000;
+    readonly Dictionary<int, AppEntry> shortcutIds = new();
+
+    /// <summary>Registers every program's own shortcut. Returns the names whose keys another program already uses.</summary>
+    List<string> RegisterAppShortcuts()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var failed = new List<string>();
+        if (hwnd == IntPtr.Zero) return failed;
+        foreach (var id in shortcutIds.Keys) UnregisterHotKey(hwnd, id);
+        shortcutIds.Clear();
+        var next = ShortcutIdBase;
+        foreach (var a in apps.Where(a => a.HasShortcut))
+        {
+            // Same keys as the Launcher's own hotkey: that one wins.
+            if (data.Settings.HotkeyEnabled && a.ShortcutModifiers == data.Settings.HotkeyModifiers && a.ShortcutKey == data.Settings.HotkeyKey)
+            { failed.Add(a.Name); continue; }
+            if (RegisterHotKey(hwnd, next, a.ShortcutModifiers | Hotkey.NoRepeat, a.ShortcutKey)) shortcutIds[next++] = a;
+            else failed.Add(a.Name);
+        }
+        return failed;
+    }
+
+    void RefreshAppShortcuts(AppEntry? changed = null)
+    {
+        var failed = RegisterAppShortcuts();
+        if (changed != null && failed.Contains(changed.Name))
+            ShowToast($"{changed.ShortcutText} is already used by another program, so it won't open {changed.Name}.");
     }
 
     // ---------------------------------------------------------------- Search and keyboard
@@ -1415,7 +1658,7 @@ public partial class MainWindow : Window, IDashboardHost
 
     // ---------------------------------------------------------------- Toast
 
-    void ShowToast(string message, string? actionText = null, Action? action = null)
+    public void ShowToast(string message, string? actionText = null, Action? action = null)
     {
         ToastText.Text = message;
         toastAction = action;
@@ -1442,8 +1685,12 @@ public partial class MainWindow : Window, IDashboardHost
 
     // ---------------------------------------------------------------- Saving
 
+    /// <summary>Set after restoring a backup, so the restored file isn't overwritten on the way out.</summary>
+    bool saveBlocked;
+
     public void Save()
     {
+        if (saveBlocked) return;
         data.Apps = apps.ToList();
         try { Storage.Save(data); }
         catch (Exception ex) { ShowToast("Couldn't save: " + ex.Message); }
@@ -1573,8 +1820,18 @@ public partial class MainWindow : Window, IDashboardHost
     {
         if (msg == WM_HOTKEY && wParam.ToInt32() == HotkeyId)
         {
-            ToggleVisibility();
+            if (data.Settings.HotkeyOpens == "Search") ToggleQuickSearch();
+            else ToggleVisibility();
             handled = true;
+        }
+        else if (msg == WM_HOTKEY && shortcutIds.TryGetValue(wParam.ToInt32(), out var shortcutApp))
+        {
+            Launch(shortcutApp);
+            handled = true;
+        }
+        else if (msg == WM_CLIPBOARDUPDATE)
+        {
+            ClipboardChanged();
         }
         else if (msg == WM_GETMINMAXINFO)
         {
@@ -1612,6 +1869,7 @@ public partial class MainWindow : Window, IDashboardHost
     /// <summary>Brings the window to the front with the search box ready.</summary>
     public void ShowFromTray()
     {
+        _ = RefreshRunningAsync();
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
@@ -1737,6 +1995,18 @@ public partial class MainWindow : Window, IDashboardHost
         HotkeyDesc.Text = !s.HotkeyEnabled ? "The hotkey is off."
             : hotkeyRegistered ? "Press these keys together from any app."
             : "Another program is already using these keys. Choose different ones.";
+        (s.HotkeyOpens == "Search" ? HotkeyOpensSearch : HotkeyOpensWindow).IsChecked = true;
+
+        var hasPicture = s.BackgroundImage.Length > 0 && File.Exists(s.BackgroundImage);
+        BackgroundDesc.Text = hasPicture ? "Your picture is shown behind the board." : "Show your own picture behind the board instead of the theme color.";
+        RemoveBackgroundButton.Visibility = hasPicture ? Visibility.Visible : Visibility.Collapsed;
+        BackgroundDimRow.Visibility = hasPicture ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var pill in DimPills.Children.OfType<RadioButton>())
+            pill.IsChecked = int.TryParse(pill.Tag as string, out var d) && d == NearestDim(s.BackgroundDim);
+
+        AutoBackupSwitch.IsChecked = s.AutoBackup;
+        BackupDesc.Text = $"Keeps the last 20 copies in {Backup.Folder}. With OneDrive they follow you to a new PC.";
+        LastBackupText.Text = s.LastBackup is { } lb ? $"Last backup: {lb:g}" : "No backups yet.";
 
         (s.Theme switch { "Midnight" => ThemeMidnight, "Light" => ThemeLight, "Glass" => ThemeGlass, _ => ThemeDark }).IsChecked = true;
         foreach (var swatch in AccentSwatches.Children.OfType<RadioButton>())
@@ -1851,6 +2121,7 @@ public partial class MainWindow : Window, IDashboardHost
             if (on) ExplorerMenu.Register(); else ExplorerMenu.Unregister();
         }
         else if (box == HotkeySwitch) { s.HotkeyEnabled = on; RegisterCurrentHotkey(); }
+        else if (box == AutoBackupSwitch) { s.AutoBackup = on; if (on) AutoBackup(); }
         else if (box == LockSwitch) { if (on != s.LockLayout) ToggleLock(); }
         else if (box == DisplaySwitch) { s.DisplayEnabled = on; ApplyDisplaySetting(); }
 
@@ -1925,7 +2196,7 @@ public partial class MainWindow : Window, IDashboardHost
                  && data.Settings.Accent == ThemeManager.GlassAccent)
             data.Settings.Accent = previous;
 
-        ThemeManager.Apply(theme, data.Settings.Accent);
+        ApplyLook();
         Save();
         LoadSettingsPage();
     }
@@ -1962,9 +2233,186 @@ public partial class MainWindow : Window, IDashboardHost
     void SetAccent(string hex)
     {
         data.Settings.Accent = hex;
-        ThemeManager.Apply(data.Settings.Theme, hex);
+        ApplyLook();
         Save();
         LoadSettingsPage();
+    }
+
+    // ----- look: theme, accent and background picture
+
+    void ApplyLook()
+    {
+        var s = data.Settings;
+        ThemeManager.Apply(s.Theme, s.Accent);
+        if (s.BackgroundImage.Length > 0 && BackgroundPicture.Make(s.BackgroundImage, s.BackgroundDim) is { } picture)
+            System.Windows.Application.Current.Resources["BgBrush"] = picture;
+    }
+
+    static int NearestDim(int dim) => new[] { 0, 25, 45, 65 }.OrderBy(d => Math.Abs(d - dim)).First();
+
+    void ChooseBackground_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Choose a background picture",
+            Filter = "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp|All files|*.*"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            var full = System.IO.Path.GetFullPath(dlg.FileName);
+            if (!string.Equals(full, data.Settings.BackgroundImage, StringComparison.OrdinalIgnoreCase))
+                data.Settings.BackgroundImage = BackgroundPicture.Import(full);
+            if (BackgroundPicture.Make(data.Settings.BackgroundImage, data.Settings.BackgroundDim) == null)
+            {
+                BackgroundPicture.Remove();
+                data.Settings.BackgroundImage = "";
+                ShowToast("Couldn't open that picture. Try a JPG or PNG.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Background picture", ex);
+            ShowToast("Couldn't use that picture: " + ex.Message);
+        }
+        ApplyLook();
+        Save();
+        LoadSettingsPage();
+    }
+
+    void RemoveBackground_Click(object sender, RoutedEventArgs e)
+    {
+        BackgroundPicture.Remove();
+        data.Settings.BackgroundImage = "";
+        ApplyLook();
+        Save();
+        LoadSettingsPage();
+    }
+
+    void BackgroundDim_Checked(object sender, RoutedEventArgs e)
+    {
+        if (loadingSettings || sender is not RadioButton { Tag: string tag } || !int.TryParse(tag, out var dim)) return;
+        data.Settings.BackgroundDim = dim;
+        ApplyLook();
+        Save();
+    }
+
+    void HotkeyOpens_Checked(object sender, RoutedEventArgs e)
+    {
+        if (loadingSettings || sender is not RadioButton { Tag: string mode }) return;
+        data.Settings.HotkeyOpens = mode;
+        Save();
+    }
+
+    // ----- backups and problem reports
+
+    /// <summary>Backs up once a day (called at start-up and when the setting is turned on).</summary>
+    void AutoBackup()
+    {
+        var s = data.Settings;
+        if (!s.AutoBackup || (s.LastBackup is { } last && DateTime.Now - last < TimeSpan.FromHours(24))) return;
+        if (apps.Count == 0) return; // nothing worth keeping yet
+        try
+        {
+            s.LastBackup = DateTime.Now;
+            Save();
+            Backup.Create();
+        }
+        catch (Exception ex) { Log.Error("Automatic backup", ex); }
+    }
+
+    void BackupNow_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            data.Settings.LastBackup = DateTime.Now;
+            Save();
+            var file = Backup.Create();
+            LoadSettingsPage();
+            ShowToast("Backup saved.", "Show", () => Process.Start("explorer.exe", $"/select,\"{file}\"")?.Dispose());
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Backup", ex);
+            ShowToast("Couldn't save a backup: " + ex.Message);
+        }
+    }
+
+    void OpenBackups_Click(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(Backup.Folder);
+        Process.Start(new ProcessStartInfo(Backup.Folder) { UseShellExecute = true })?.Dispose();
+    }
+
+    void RestoreBackup_Click(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(Backup.Folder);
+        var dlg = new OpenFileDialog
+        {
+            Title = "Choose a backup to restore",
+            InitialDirectory = Backup.Folder,
+            Filter = "Launcher backups|*.json"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        if (!Backup.IsValid(dlg.FileName)) { ShowToast("That file isn't a Launcher backup."); return; }
+
+        var answer = MessageBox.Show(this,
+            "Replace your current programs, groups, board and settings with this backup?\n\n" +
+            "Your current setup is backed up first, so you can go back. The Launcher will restart.",
+            "Restore backup", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.OK) return;
+
+        try
+        {
+            Save();
+            Backup.Restore(dlg.FileName);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Restore", ex);
+            ShowToast("Couldn't restore that backup: " + ex.Message);
+            return;
+        }
+        // Restart into the restored setup without saving the old one over it.
+        saveBlocked = true;
+        App.RestartAfterExit = true;
+        ExitApp();
+    }
+
+    void ReportProblem_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var s = data.Settings;
+            var summary = string.Join(Environment.NewLine, new[]
+            {
+                $"Programs: {apps.Count} ({apps.Count(a => a.IsMissing)} missing, {apps.Count(a => a.HasShortcut)} with shortcuts)",
+                $"Groups: {data.Categories.Count}  Pages: {data.Pages.Count}",
+                $"Widgets: {string.Join(", ", data.Widgets.GroupBy(w => w.Type).Select(g => $"{g.Key} x{g.Count()}"))}",
+                $"Theme: {s.Theme} {s.Accent}  Background picture: {(s.BackgroundImage.Length > 0 ? "yes" : "no")}",
+                $"Hotkey: {(s.HotkeyEnabled ? HotkeyText : "off")} ({(hotkeyRegistered ? "working" : "not registered")}), opens {s.HotkeyOpens}",
+                $"Second screen: {(s.DisplayEnabled ? "on" : "off")}  Locked: {s.LockLayout}  Start with Windows: {StartupManager.IsEnabled}",
+                $"Installed: {updates.IsInstalled}  Update status: {updates.Status}"
+            });
+            var file = Log.WriteReport(summary);
+            Process.Start("explorer.exe", $"/select,\"{file}\"")?.Dispose();
+            ShowToast("Report saved to your desktop.");
+        }
+        catch (Exception ex)
+        {
+            ShowToast("Couldn't write the report: " + ex.Message);
+        }
+    }
+
+    // ----- timer widget
+
+    void TimerFinished(TimerWidget timer)
+    {
+        System.Media.SystemSounds.Exclamation.Play();
+        var minutes = timer.Info.TimerSeconds / 60.0;
+        var text = minutes >= 1 && minutes == Math.Floor(minutes) ? $"Your {minutes:0}-minute timer is done." : "Your timer is done.";
+        if (IsVisible && IsActive) ShowToast(text, "Again", () => { foreach (var t in AllCards().OfType<TimerWidget>().Where(t => t.Info == timer.Info)) t.StartPause(); });
+        else tray?.ShowHint("Time's up", text);
     }
 
     void OpenDataFolder_Click(object sender, RoutedEventArgs e)
@@ -2003,6 +2451,12 @@ public partial class MainWindow : Window, IDashboardHost
         // Global hotkey (Alt+Shift+Space unless changed) shows or hides the Launcher from anywhere.
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
         RegisterCurrentHotkey();
+        StartClipboardWatch();
+        var taken = RegisterAppShortcuts();
+        if (taken.Count > 0)
+            Dispatcher.InvokeAsync(() => ShowToast(taken.Count == 1
+                ? $"The shortcut for {taken[0]} is already used by another program."
+                : $"{taken.Count} program shortcuts are already used by other programs."), DispatcherPriority.ApplicationIdle);
         if (!hotkeyRegistered && data.Settings.HotkeyEnabled)
             Dispatcher.InvokeAsync(() => ShowToast(
                 $"{HotkeyText} is already used by another program. Right-click the tray icon and choose Change hotkey."),

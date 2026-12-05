@@ -37,6 +37,16 @@ public class AppEntry : INotifyPropertyChanged
     [JsonIgnore] public ImageSource? Icon { get => icon; set => Set(ref icon, value); }
     [JsonIgnore] public bool IsMissing { get => isMissing; set => Set(ref isMissing, value); }
 
+    /// <summary>Whether the program is open right now (updated every few seconds).</summary>
+    [JsonIgnore] public bool IsRunning { get => isRunning; set => Set(ref isRunning, value); }
+    bool isRunning;
+
+    /// <summary>Its own global keyboard shortcut (0 = none).</summary>
+    public uint ShortcutModifiers { get; set; }
+    public uint ShortcutKey { get; set; }
+    [JsonIgnore] public bool HasShortcut => ShortcutKey != 0;
+    [JsonIgnore] public string ShortcutText => HasShortcut ? Hotkey.Format(ShortcutModifiers, ShortcutKey) : "";
+
     /// <summary>Re-reads the icon and checks the target still exists.</summary>
     public void RefreshState()
     {

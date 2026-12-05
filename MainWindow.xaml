@@ -22,6 +22,8 @@
         <!-- Right-click menu shared by big and small tiles -->
         <ContextMenu x:Key="TileMenu" x:Shared="False">
             <MenuItem Header="Open" Tag="&#xE768;" Click="Open_Click" FontWeight="SemiBold" />
+            <MenuItem Header="Open a new window" Tag="&#xE8A7;" Click="NewWindow_Click"
+                      Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}" />
             <MenuItem Header="Run as administrator" Tag="&#xEA18;" Click="RunAdmin_Click" />
             <Separator Style="{StaticResource MenuSeparator}" />
             <MenuItem Tag="&#xE734;" Click="Favorite_Click">
@@ -107,6 +109,9 @@
                         <Grid Width="{DynamicResource TileIconSize}" Height="{DynamicResource TileIconSize}"
                               Margin="0,0,0,10" HorizontalAlignment="Center">
                             <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <Border Width="18" Height="3" CornerRadius="1.5" Background="{DynamicResource AccentBrush}"
+                                    VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,-7"
+                                    Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}" />
                             <Border CornerRadius="10" Background="{DynamicResource AccentSoftBrush}">
                                 <Border.Style>
                                     <Style TargetType="Border">
@@ -360,6 +365,21 @@
                                     <TextBlock x:Name="HotkeyDesc" Style="{StaticResource SettingDesc}" />
                                 </StackPanel>
                             </DockPanel>
+                            <Border Style="{StaticResource RowDivider}" />
+                            <DockPanel Style="{StaticResource SettingRow}">
+                                <Border DockPanel.Dock="Right" Style="{StaticResource PillGroup}" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="HotkeyOpensSearch" Style="{StaticResource Pill}" GroupName="HotkeyOpens" Tag="Search"
+                                                     Content="Quick search" Checked="HotkeyOpens_Checked" />
+                                        <RadioButton x:Name="HotkeyOpensWindow" Style="{StaticResource Pill}" GroupName="HotkeyOpens" Tag="Window"
+                                                     Content="Full window" Checked="HotkeyOpens_Checked" />
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="The hotkey opens" />
+                                    <TextBlock Style="{StaticResource SettingDesc}" Text="Quick search is a small box: type a few letters and press Enter." />
+                                </StackPanel>
+                            </DockPanel>
                             </StackPanel>
                         </Border>
 
@@ -393,6 +413,32 @@
                                     </StackPanel>
                                 </WrapPanel>
                             </StackPanel>
+                            <Border Style="{StaticResource RowDivider}" />
+                            <DockPanel Style="{StaticResource SettingRow}">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="RemoveBackgroundButton" Style="{StaticResource GhostButton}" Content="Remove" Padding="14,7"
+                                            Margin="0,0,8,0" Click="RemoveBackground_Click" />
+                                    <Button Style="{StaticResource GhostButton}" Content="Choose…" Padding="14,7" Click="ChooseBackground_Click" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Background picture" />
+                                    <TextBlock x:Name="BackgroundDesc" Style="{StaticResource SettingDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                            <DockPanel x:Name="BackgroundDimRow" Style="{StaticResource SettingRow}">
+                                <Border DockPanel.Dock="Right" Style="{StaticResource PillGroup}" VerticalAlignment="Center">
+                                    <StackPanel x:Name="DimPills" Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Pill}" GroupName="BgDim" Tag="0" Content="None" Checked="BackgroundDim_Checked" />
+                                        <RadioButton Style="{StaticResource Pill}" GroupName="BgDim" Tag="25" Content="Light" Checked="BackgroundDim_Checked" />
+                                        <RadioButton Style="{StaticResource Pill}" GroupName="BgDim" Tag="45" Content="Medium" Checked="BackgroundDim_Checked" />
+                                        <RadioButton Style="{StaticResource Pill}" GroupName="BgDim" Tag="65" Content="Strong" Checked="BackgroundDim_Checked" />
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Darken the picture" />
+                                    <TextBlock Style="{StaticResource SettingDesc}" Text="Makes cards and text easier to read on a busy picture." />
+                                </StackPanel>
+                            </DockPanel>
                             </StackPanel>
                         </Border>
 
@@ -481,6 +527,42 @@
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource SettingTitle}" Text="Clear launch history" />
                                     <TextBlock Style="{StaticResource SettingDesc}" Text="Resets Recent and Most used. Your programs stay." />
+                                </StackPanel>
+                            </DockPanel>
+                            <Border Style="{StaticResource RowDivider}" />
+                            <DockPanel Style="{StaticResource SettingRow}">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Report a problem" Padding="14,7"
+                                        VerticalAlignment="Center" Click="ReportProblem_Click" />
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Something not working?" />
+                                    <TextBlock Style="{StaticResource SettingDesc}" TextWrapping="Wrap"
+                                               Text="Saves a report to your desktop with the error log and basic details (no passwords or keys) so you can send it to whoever helps you." />
+                                </StackPanel>
+                            </DockPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="BACKUPS" />
+                        <Border Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                            <DockPanel Style="{StaticResource SettingRow}">
+                                <CheckBox x:Name="AutoBackupSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                          VerticalAlignment="Center" Click="SettingSwitch_Click" />
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Back up every day" />
+                                    <TextBlock x:Name="BackupDesc" Style="{StaticResource SettingDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                            <Border Style="{StaticResource RowDivider}" />
+                            <DockPanel Style="{StaticResource SettingRow}">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource GhostButton}" Content="Restore…" Padding="14,7" Margin="0,0,8,0" Click="RestoreBackup_Click" />
+                                    <Button Style="{StaticResource GhostButton}" Content="Open folder" Padding="14,7" Margin="0,0,8,0" Click="OpenBackups_Click" />
+                                    <Button Style="{StaticResource AccentButton}" Content="Back up now" Click="BackupNow_Click" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Backups" />
+                                    <TextBlock x:Name="LastBackupText" Style="{StaticResource SettingDesc}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                             </StackPanel>

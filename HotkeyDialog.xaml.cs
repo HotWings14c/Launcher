@@ -9,13 +9,15 @@ public partial class HotkeyDialog : Window
     public uint Modifiers { get; private set; }
     public uint VirtualKey { get; private set; }
 
-    public HotkeyDialog(uint modifiers, uint virtualKey)
+    public HotkeyDialog(uint modifiers, uint virtualKey, string? title = null, string? description = null)
     {
         InitializeComponent();
         Modifiers = modifiers;
         VirtualKey = virtualKey;
-        KeysText.Text = Hotkey.Format(modifiers, virtualKey);
-        HintText.Text = "Current hotkey";
+        if (title != null) TitleText.Text = title;
+        if (description != null) DescText.Text = description;
+        KeysText.Text = virtualKey == 0 ? "…" : Hotkey.Format(modifiers, virtualKey);
+        HintText.Text = virtualKey == 0 ? "Press the keys" : "Current keys";
     }
 
     void Window_PreviewKeyDown(object sender, KeyEventArgs e)

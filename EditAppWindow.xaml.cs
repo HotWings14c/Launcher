@@ -8,6 +8,7 @@ namespace Launcher;
 public partial class EditAppWindow : Window
 {
     string iconPath, tileColor;
+    uint shortcutMods, shortcutKey;
 
     public EditAppWindow(AppEntry entry, IEnumerable<string> categories)
     {
@@ -33,6 +34,9 @@ public partial class EditAppWindow : Window
             _ => $"Opened {entry.LaunchCount} times · last {entry.LastLaunched:g}"
         };
         UpdateIcon();
+        shortcutMods = entry.ShortcutModifiers;
+        shortcutKey = entry.ShortcutKey;
+        UpdateShortcut();
 
         Loaded += (_, _) => { NameBox.Focus(); NameBox.SelectAll(); };
     }
@@ -48,6 +52,31 @@ public partial class EditAppWindow : Window
         entry.RunAsAdmin = AdminSwitch.IsChecked == true;
         entry.IconPath = iconPath;
         entry.TileColor = tileColor;
+        entry.ShortcutModifiers = shortcutKey == 0 ? 0 : shortcutMods;
+        entry.ShortcutKey = shortcutKey;
+    }
+
+    void UpdateShortcut()
+    {
+        ShortcutLabel.Text = shortcutKey == 0 ? "None" : Hotkey.Format(shortcutMods, shortcutKey);
+        ClearShortcutButton.IsEnabled = shortcutKey != 0;
+    }
+
+    void SetShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        var name = NameBox.Text.Trim().Length > 0 ? NameBox.Text.Trim() : "this program";
+        var dlg = new HotkeyDialog(shortcutMods, shortcutKey, "Keyboard shortcut",
+            $"Press the keys that should open {name} from anywhere. Include Ctrl, Alt or the Windows key.") { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        shortcutMods = dlg.Modifiers;
+        shortcutKey = dlg.VirtualKey;
+        UpdateShortcut();
+    }
+
+    void ClearShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        shortcutMods = shortcutKey = 0;
+        UpdateShortcut();
     }
 
     static string CleanPath(string text) => text.Trim().Trim('"');

@@ -26,7 +26,7 @@ public partial class TutorialWindow : Window
                 "Your programs, games and websites in one place, ready whenever you need them.",
                 new[]
                 {
-                    new Tip("", $"Press {hotkey} from anywhere to show or hide the Launcher."),
+                    new Tip("", $"Press {hotkey} from anywhere to open quick search: type a few letters and press Enter."),
                     new Tip("", "Closing the window keeps it running in the tray, next to the clock."),
                 }),
             new Step("", "Add your programs",
@@ -59,7 +59,7 @@ public partial class TutorialWindow : Window
                 new[]
                 {
                     new Tip("", "Right-click an empty spot and choose Add widget."),
-                    new Tip("", "Pick from a clock, weather, media controls, hardware monitor, network speed, disk space, volume mixer, notes and to-do list."),
+                    new Tip("", "Pick from a clock, calendar, timer, weather, media controls, hardware monitor, network speed, disk space, volume mixer, notes, to-do list, clipboard history and Steam friends."),
                     new Tip("", "Right-click a widget for its own options."),
                 }),
             new Step("", "Find anything fast",
@@ -68,12 +68,15 @@ public partial class TutorialWindow : Window
                 {
                     new Tip("", "Typing anywhere searches all your programs. Press Enter to open the first match."),
                     new Tip("", "Press Esc to clear the search. Press it again to hide the Launcher."),
+                    new Tip("\uE7F4", "A small bar under a tile means it's already open. Clicking it switches to that window; hold Shift to open another."),
+                    new Tip("\uE765", "Give a program its own keyboard shortcut: right-click it, choose Edit, then Keyboard shortcut."),
                 }),
             new Step("", "Make it yours",
                 "Open Settings at the bottom of the sidebar to fine-tune everything.",
                 new[]
                 {
-                    new Tip("", "Pick a colour scheme, including Glass, and any accent colour."),
+                    new Tip("", "Pick a colour scheme, including Glass, and any accent colour, or set your own background picture."),
+                    new Tip("\uE753", "Your setup is backed up every day to OneDrive, so it's easy to restore on a new PC."),
                     new Tip("", "Start the Launcher with Windows, or show a board on a second screen."),
                     new Tip("", "Updates install by themselves. You can see this tutorial again from Settings."),
                 }),
