@@ -27,7 +27,14 @@ public interface IDashboardHost
     void EditGroup(GroupIsland island);
     void DeleteGroup(GroupIsland island);
     void MoveToGroup(AppEntry app, string group);
-    void AddFiles(string[] files, string group);
+    /// <summary>Adds files to a group; null means the default ("Recently Added"), "" means no group.</summary>
+    void AddFiles(string[] files, string? group);
+    /// <summary>Puts a program on the board by itself (top-left corner at the given point).</summary>
+    void PlaceOnBoard(AppEntry app, Point at, string pageId);
+    /// <summary>Adds files dropped on empty board space as single program cards, side by side.</summary>
+    void AddFilesAt(string[] files, Point at, double step, string pageId);
+    /// <summary>Takes a single program card off the board and back into the list.</summary>
+    void UnpinApp(AppEntry app);
 
     void NewGroup(string pageId);
     void AddProgram();
@@ -353,6 +360,15 @@ public partial class DashboardSurface : UserControl
                 menu.Items.Add(Item("Edit group…", "", () => Host?.EditGroup(island)));
                 menu.Items.Add(Item("Add website here…", "", () => Host?.AddWebsite(island.Name)));
                 break;
+            case AppCard single:
+                menu.Items.Add(Item("Open", "\uE8A7", () => Host?.Launch(single.App), bold: true));
+                menu.Items.Add(Item("Run as administrator", "\uE7EF", () => Host?.Launch(single.App, true)));
+                menu.Items.Add(Item(single.App.IsFavorite ? "Remove from favorites" : "Add to favorites", "\uE734",
+                    () => Host?.ToggleFavorite(single.App)));
+                menu.Items.Add(Item("Edit…", "\uE70F", () => Host?.EditApp(single.App)));
+                menu.Items.Add(Item("Open file location", "\uE838", () => Host?.OpenLocation(single.App)));
+                menu.Items.Add(Item("Take off the board", "\uE8FD", () => Host?.UnpinApp(single.App)));
+                break;
             case ClockWidget clock:
                 menu.Items.Add(Item(clock.SecondsMenuText, "", () => Host?.WidgetAction(clock, "seconds")));
                 menu.Items.Add(Item(clock.HourMenuText, "", () => Host?.WidgetAction(clock, "24h")));
@@ -374,7 +390,7 @@ public partial class DashboardSurface : UserControl
         }
         if (menu.Items.Count > 0) menu.Items.Add(Separator());
 
-        if (card is WidgetCard) AddColorItems(menu, card);
+        if (card is WidgetCard or AppCard) AddColorItems(menu, card);
         AddPageItems(menu, card);
         AddLayoutItems(menu);
 
@@ -387,6 +403,11 @@ public partial class DashboardSurface : UserControl
         {
             menu.Items.Add(Separator());
             menu.Items.Add(Item("Remove widget", "", () => Host?.RemoveWidget(w), danger: true));
+        }
+        else if (card is AppCard single)
+        {
+            menu.Items.Add(Separator());
+            menu.Items.Add(Item("Remove from Launcher", "\uE74D", () => Host?.RemoveApp(single.App), danger: true));
         }
     }
 
@@ -455,7 +476,9 @@ public partial class DashboardSurface : UserControl
             }, System.Windows.Threading.DispatcherPriority.Input);
 
         // Controls inside a card (buttons, text boxes, sliders, the resize grip) keep working normally.
-        if (e.ClickCount > 1 || Locked || IsInside<Thumb>(e.OriginalSource) || IsInside<ButtonBase>(e.OriginalSource) ||
+        // A locked layout can't be moved, but a single program card can still be clicked to open it.
+        if (e.ClickCount > 1 || (Locked && Context<DashboardCard>(sender) is not AppCard) ||
+            IsInside<Thumb>(e.OriginalSource) || IsInside<ButtonBase>(e.OriginalSource) ||
             IsInside<TextBoxBase>(e.OriginalSource) || IsInside<Slider>(e.OriginalSource))
         {
             dragCandidate = null;
@@ -473,6 +496,7 @@ public partial class DashboardSurface : UserControl
             return;
         }
         if (dragCandidate is not DashboardCard card || e.LeftButton != MouseButtonState.Pressed || !MovedFarEnough(e)) return;
+        if (Locked) { dragCandidate = null; return; }
 
         dragCandidate = null;
         moving = card;
@@ -504,6 +528,8 @@ public partial class DashboardSurface : UserControl
         if (inView.X > Scroller.ActualWidth - 30) Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset + 12);
         else if (inView.X < 30) Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset - 12);
 
+        if (moving is AppCard) { var over = IslandAt(e.GetPosition(CardsHost)); foreach (var c in Cards) c.IsDropTarget = c == over; }
+
         Host?.CardMoving(moving, PointToScreen(e.GetPosition(this)));
     }
 
@@ -531,6 +557,9 @@ public partial class DashboardSurface : UserControl
 
     void Card_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        // A single program card that was clicked (not carried) opens its program.
+        if (moving == null && dragCandidate is AppCard single && Context<DashboardCard>(sender) == single)
+            Host?.Launch(single.App);
         dragCandidate = null;
         if (moving != null && sender == moveHandle) moveHandle.ReleaseMouseCapture(); // ends the move via LostMouseCapture
     }
@@ -542,6 +571,17 @@ public partial class DashboardSurface : UserControl
         moving = null;
         moveHandle = null;
         card.IsLifted = false; // plays the drop animation
+
+        // A single program card dropped on a group joins it.
+        if (card is AppCard single)
+        {
+            ClearTargets();
+            if (IslandAt(Mouse.GetPosition(CardsHost)) is { } island)
+            {
+                Host?.MoveToGroup(single.App, island.IsUngrouped ? "" : island.Name);
+                return;
+            }
+        }
 
         var screen = PointToScreen(Mouse.GetPosition(this));
         if (Host?.CardDropped(card, screen) == true) return; // dropped on a page tab
@@ -634,6 +674,39 @@ public partial class DashboardSurface : UserControl
         var group = island.IsUngrouped ? "" : island.Name;
         if (DraggedApp(e) is { } app) Host?.MoveToGroup(app, group);
         else if (e.Data.GetData(DataFormats.FileDrop) is string[] files) Host?.AddFiles(files, group);
+    }
+
+    GroupIsland? IslandAt(Point p) =>
+        Cards.OfType<GroupIsland>().Where(i => Bounds(i).Contains(p)).OrderByDescending(i => i.Z).FirstOrDefault();
+
+    // ----- dropping programs on empty board space places them there as single cards
+
+    void Scroller_DragOver(object sender, DragEventArgs e)
+    {
+        ClearTargets();
+        e.Effects = e.Data.GetDataPresent(AppFormat) ? (Locked ? DragDropEffects.None : DragDropEffects.Move)
+                  : e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy
+                  : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    void Scroller_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        ClearTargets();
+        var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+        if (Locked)
+        {
+            // Nothing moves on a locked board, but new programs are still added (to Recently Added).
+            if (files != null) Host?.AddFiles(files, null);
+            return;
+        }
+
+        var p = e.GetPosition(CardsHost);
+        double w = Cell + DashboardCard.Chrome, h = Cell + DashboardCard.HeaderHeight + 22;
+        var at = new Point(Math.Max(0, p.X - w / 2), Math.Max(0, p.Y - h / 2));
+        if (DraggedApp(e) is { } app) Host?.PlaceOnBoard(app, at, PageId);
+        else if (files != null) Host?.AddFilesAt(files, at, w + CardGap, PageId);
     }
 
     // ================================================================= Panning (drag empty space, or hold the middle button)

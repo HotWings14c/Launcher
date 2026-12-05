@@ -199,6 +199,20 @@ public class GroupIsland : DashboardCard
     }
 }
 
+/// <summary>A single program placed on the board by itself, outside any group.</summary>
+public class AppCard : DashboardCard
+{
+    /// <summary>Where its position is saved in the layout list.</summary>
+    public const string LayoutPrefix = "*app:";
+
+    public AppCard(AppEntry app, IslandLayout layout) : base(layout) => App = app;
+
+    public AppEntry App { get; }
+    public static string LayoutKey(AppEntry app) => LayoutPrefix + app.Id.ToString("N");
+    public override string Key => "a:" + App.Id.ToString("N");
+    public override int MinCols => 1;
+}
+
 /// <summary>Base for all widgets.</summary>
 public abstract class WidgetCard : DashboardCard
 {

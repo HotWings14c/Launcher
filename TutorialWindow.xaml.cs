@@ -30,7 +30,7 @@ public partial class TutorialWindow : Window
                     new Tip("", "Closing the window keeps it running in the tray, next to the clock."),
                 }),
             new Step("", "Add your programs",
-                "Bring in anything you open often: programs, games, folders and websites.",
+                "Bring in anything you open often: programs, games, folders and websites. New ones land in a Recently Added group until you move them.",
                 new[]
                 {
                     new Tip("", "Click Add program in the sidebar and tick apps from the list: installed apps, your Steam, Epic and Riot games, or whatever's open right now."),
@@ -42,7 +42,7 @@ public partial class TutorialWindow : Window
                 new[]
                 {
                     new Tip("", "Right-click an empty spot and choose New group."),
-                    new Tip("", "Drag a tile onto a group to move it there."),
+                    new Tip("", "Drag a tile onto a group to move it there, or onto empty space to give it a spot of its own on the board."),
                     new Tip("", "Click the play button on a group to open everything in it at once."),
                 }),
             new Step("", "Arrange your board",

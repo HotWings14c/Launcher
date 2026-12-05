@@ -387,7 +387,18 @@ public partial class MainWindow : Window, IDashboardHost
             byKey[island.Key] = island;
         }
 
-        var loose = apps.Where(a => a.Category.Length == 0).OrderBy(a => a, order).ToList();
+        // Programs placed on the board by themselves get their own card instead of sitting in "Not in a group".
+        var placed = new HashSet<Guid>();
+        foreach (var a in apps.Where(a => a.Category.Length == 0))
+        {
+            if (!data.Islands.TryGetValue(AppCard.LayoutKey(a), out var single)) continue;
+            placed.Add(a.Id);
+            if (PageOrHome(single.Page) != pageId) continue;
+            var card = new AppCard(a, single);
+            byKey[card.Key] = card;
+        }
+
+        var loose = apps.Where(a => a.Category.Length == 0 && !placed.Contains(a.Id)).OrderBy(a => a, order).ToList();
         if (loose.Count > 0)
         {
             var layout = GroupLayout(GroupIsland.UngroupedKey, loose.Count);
@@ -677,7 +688,77 @@ public partial class MainWindow : Window, IDashboardHost
     public void DeleteGroup(GroupIsland island) => DeleteGroup(island.Name);
     public void NewGroup(string pageId) => CreateGroup(pageId);
     public void AddProgram() => Add_Click(this, new RoutedEventArgs());
-    public void AddFiles(string[] files, string group) => AddPaths(files, group);
+    public void AddFiles(string[] files, string? group) => AddPaths(files, group);
+
+    // ----- single program cards
+
+    public void PlaceOnBoard(AppEntry app, Point at, string pageId)
+    {
+        app.Category = "";
+        data.Islands[AppCard.LayoutKey(app)] = new IslandLayout { Cols = 1, Rows = 1, X = at.X, Y = at.Y, Page = pageId };
+        BringToFront("a:" + app.Id.ToString("N"));
+        Save();
+        Refresh();
+    }
+
+    public void AddFilesAt(string[] files, Point at, double step, string pageId)
+    {
+        var added = AddPaths(files, "", quiet: true);
+        // Files that were already in the Launcher get placed too.
+        var targets = files.Select(f => apps.FirstOrDefault(a => a.Path.Equals(f, StringComparison.OrdinalIgnoreCase)))
+                           .OfType<AppEntry>().Distinct().ToList();
+        for (int i = 0; i < targets.Count; i++)
+        {
+            targets[i].Category = "";
+            data.Islands[AppCard.LayoutKey(targets[i])] = new IslandLayout
+            {
+                Cols = 1, Rows = 1, X = at.X + i * step, Y = at.Y, Page = pageId
+            };
+            BringToFront("a:" + targets[i].Id.ToString("N"));
+        }
+        Save();
+        Refresh();
+        if (added.Count > 0) ShowToast(added.Count == 1 ? $"Added {added[0].Name}." : $"Added {added.Count} programs.");
+    }
+
+    public void UnpinApp(AppEntry app)
+    {
+        var key = AppCard.LayoutKey(app);
+        if (!data.Islands.Remove(key, out var layout)) return;
+        Save();
+        Refresh();
+        ShowToast($"Moved {app.Name} back to “Not in a group”.", "Undo", () => { data.Islands[key] = layout; Save(); Refresh(); });
+    }
+
+    void BringToFront(string cardKey)
+    {
+        data.DashboardOrder.Remove(cardKey);
+        data.DashboardOrder.Add(cardKey);
+    }
+
+    // ----- where new programs go
+
+    public const string RecentlyAdded = "Recently Added";
+
+    /// <summary>
+    /// The group new programs go into when none was picked: the group being viewed, otherwise "Recently Added"
+    /// (created on the current page the first time it's needed).
+    /// </summary>
+    string DefaultGroup()
+    {
+        if (current?.Kind == NavKind.Category) return current.Name;
+        if (!data.Categories.Contains(RecentlyAdded, StringComparer.OrdinalIgnoreCase))
+        {
+            data.Categories.Add(RecentlyAdded);
+            if (!data.Islands.ContainsKey(RecentlyAdded.ToLowerInvariant()))
+                data.Islands[RecentlyAdded.ToLowerInvariant()] = new IslandLayout
+                {
+                    Cols = 4, Rows = 1, Page = PageOrHome(data.Settings.CurrentPage), Glyph = "\uE823"
+                };
+            RebuildCategories();
+        }
+        return data.Categories.First(c => c.Equals(RecentlyAdded, StringComparison.OrdinalIgnoreCase));
+    }
 
     void CreateGroup(string pageId)
     {
@@ -735,13 +816,24 @@ public partial class MainWindow : Window, IDashboardHost
 
     public void MoveToGroup(AppEntry app, string group)
     {
-        if (app.Category.Equals(group, StringComparison.OrdinalIgnoreCase)) return;
+        // A program placed on the board by itself leaves its spot when it joins a group (or the list).
+        var key = AppCard.LayoutKey(app);
+        data.Islands.Remove(key, out var placedAt);
+        if (app.Category.Equals(group, StringComparison.OrdinalIgnoreCase) && placedAt == null) return;
+
         var old = app.Category;
         app.Category = group;
         Save();
         Refresh();
-        ShowToast(group.Length > 0 ? $"Moved {app.Name} to “{group}”." : $"Took {app.Name} out of “{old}”.",
-            "Undo", () => { app.Category = old; Save(); Refresh(); });
+        ShowToast(group.Length > 0 ? $"Moved {app.Name} to “{group}”."
+                : old.Length > 0 ? $"Took {app.Name} out of “{old}”." : $"Moved {app.Name} to “Not in a group”.",
+            "Undo", () =>
+            {
+                app.Category = old;
+                if (placedAt != null) data.Islands[key] = placedAt;
+                Save();
+                Refresh();
+            });
     }
 
     // ----- websites
@@ -755,8 +847,7 @@ public partial class MainWindow : Window, IDashboardHost
         var url = dlg.Url;
         if (apps.Any(a => a.Path.Equals(url, StringComparison.OrdinalIgnoreCase))) { ShowToast("That website is already here."); return; }
 
-        var entry = new AppEntry { Name = dlg.SiteName, Path = url, Category = group };
-        if (group.Length == 0 && current?.Kind == NavKind.Category) entry.Category = current.Name;
+        var entry = new AppEntry { Name = dlg.SiteName, Path = url, Category = group.Length > 0 ? group : DefaultGroup() };
         entry.RefreshState();
         apps.Add(entry);
         Save();
@@ -1015,7 +1106,7 @@ public partial class MainWindow : Window, IDashboardHost
         var dlg = new AddProgramsWindow(apps, data.Categories, group) { Owner = this };
         if (dlg.ShowDialog() != true) return;
 
-        var target = dlg.GroupName;
+        var target = dlg.GroupName.Length > 0 ? dlg.GroupName : DefaultGroup();
         if (target.Length > 0 && !data.Categories.Contains(target, StringComparer.OrdinalIgnoreCase))
         {
             data.Categories.Add(target);
@@ -1052,7 +1143,7 @@ public partial class MainWindow : Window, IDashboardHost
         var paths = ExplorerMenu.TakeQueued().Where(AppEntry.TargetExists).ToArray();
         if (paths.Length == 0) return;
         ShowFromTray();
-        AddPaths(paths, "");
+        AddPaths(paths);
     }
 
     /// <summary>Ctrl+V: adds copied files and folders, or a copied web address.</summary>
@@ -1078,7 +1169,7 @@ public partial class MainWindow : Window, IDashboardHost
             var entry = new AppEntry
             {
                 Name = WebsiteDialog.NameFor(uri), Path = url,
-                Category = current?.Kind == NavKind.Category ? current.Name : ""
+                Category = DefaultGroup()
             };
             entry.RefreshState();
             apps.Add(entry);
@@ -1091,26 +1182,27 @@ public partial class MainWindow : Window, IDashboardHost
         catch { return false; }
     }
 
-    void AddPaths(IEnumerable<string> paths, string? group = null)
+    /// <summary>Adds files and folders. group: null = the default ("Recently Added"), "" = no group.</summary>
+    List<AppEntry> AddPaths(IEnumerable<string> paths, string? group = null, bool quiet = false)
     {
-        int added = 0;
+        var added = new List<AppEntry>();
         foreach (var p in paths)
         {
             if (apps.Any(a => a.Path.Equals(p, StringComparison.OrdinalIgnoreCase))) continue;
 
-            var entry = new AppEntry { Name = DisplayNameFor(p), Path = p };
-            if (group != null) entry.Category = group;
-            else if (current?.Kind == NavKind.Category) entry.Category = current.Name;
+            var entry = new AppEntry { Name = DisplayNameFor(p), Path = p, Category = group ?? DefaultGroup() };
             if (current?.Kind == NavKind.Favorites) entry.IsFavorite = true;
             entry.RefreshState();
             apps.Add(entry);
-            added++;
+            added.Add(entry);
         }
+        if (quiet) return added;
 
-        if (added == 0) { ShowToast("Already in your Launcher."); return; }
+        if (added.Count == 0) { ShowToast("Already in your Launcher."); return added; }
         Save();
         Refresh();
-        ShowToast(added == 1 ? "Added 1 program." : $"Added {added} programs.");
+        ShowToast(added.Count == 1 ? $"Added {added[0].Name}." : $"Added {added.Count} programs.");
+        return added;
     }
 
     static string DisplayNameFor(string path)

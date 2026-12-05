@@ -134,6 +134,42 @@
         </DataTemplate>
 
         <!-- Dashboard: clock widget -->
+        <!-- Dashboard: a single program placed on the board by itself. Click to open, drag to move,
+             drop it on a group to put it in that group. -->
+        <DataTemplate DataType="{x:Type local:AppCard}">
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+                    ContextMenuOpening="Card_ContextMenuOpening" Cursor="Hand" ToolTip="{Binding App.Name}"
+                    PreviewMouseLeftButtonDown="Card_PreviewMouseLeftButtonDown" PreviewMouseMove="Card_PreviewMouseMove"
+                    PreviewMouseLeftButtonUp="Card_PreviewMouseLeftButtonUp" LostMouseCapture="Card_LostMouseCapture">
+                <Border.ContextMenu>
+                    <ContextMenu />
+                </Border.ContextMenu>
+                <!-- Transparent background so the whole card (not just the icon and name) can be clicked and dragged -->
+                <Grid Height="{Binding ContentHeight}" Background="Transparent">
+                    <StackPanel VerticalAlignment="Center">
+                        <Grid Width="{DynamicResource MiniIcon}" Height="{DynamicResource MiniIcon}" HorizontalAlignment="Center">
+                            <Image Source="{Binding App.Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <TextBlock Text="&#xE7C3;" FontFamily="{StaticResource IconFont}" FontSize="22"
+                                       Foreground="{DynamicResource AccentHoverBrush}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding App.Icon}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                        <TextBlock Text="{Binding App.Name}" Margin="0,10,0,0" FontSize="12" TextAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="34" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
         <DataTemplate DataType="{x:Type local:ClockWidget}">
             <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
                     ContextMenuOpening="Card_ContextMenuOpening"
@@ -581,7 +617,8 @@
                   SizeChanged="Scroller_SizeChanged" ContextMenuOpening="Blank_ContextMenuOpening"
                   PreviewMouseDown="Scroller_PreviewMouseDown" PreviewMouseMove="Scroller_PreviewMouseMove"
                   PreviewMouseUp="Scroller_PreviewMouseUp" LostMouseCapture="Scroller_LostMouseCapture"
-                  PreviewMouseWheel="Scroller_PreviewMouseWheel">
+                  PreviewMouseWheel="Scroller_PreviewMouseWheel"
+                  AllowDrop="True" DragOver="Scroller_DragOver" Drop="Scroller_Drop">
         <ScrollViewer.ContextMenu>
             <ContextMenu />
         </ScrollViewer.ContextMenu>
