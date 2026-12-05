@@ -598,7 +598,7 @@ public partial class DashboardSurface : UserControl
         if (inView.X > Scroller.ActualWidth - 30) Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset + 12);
         else if (inView.X < 30) Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset - 12);
 
-        if (moving is AppCard) { var over = IslandAt(e.GetPosition(CardsHost)); foreach (var c in Cards) c.IsDropTarget = c == over; }
+        if (moving is AppCard) { var over = IslandNear(e.GetPosition(CardsHost), Bounds(moving)); foreach (var c in Cards) c.IsDropTarget = c == over; }
 
         Host?.CardMoving(moving, PointToScreen(e.GetPosition(this)));
     }
@@ -646,7 +646,7 @@ public partial class DashboardSurface : UserControl
         if (card is AppCard single)
         {
             ClearTargets();
-            if (IslandAt(Mouse.GetPosition(CardsHost)) is { } island)
+            if (IslandNear(Mouse.GetPosition(CardsHost), Bounds(single)) is { } island)
             {
                 Host?.MoveToGroup(single.App, island.IsUngrouped ? "" : island.Name);
                 return;
@@ -722,7 +722,9 @@ public partial class DashboardSurface : UserControl
     {
         e.Handled = true;
         e.Effects = DragDropEffects.None;
-        if (Context<DashboardCard>(sender) is not GroupIsland island) { ClearTargets(); return; }
+        // Over a widget or a single program card: a group just beside it still counts.
+        var island = Context<DashboardCard>(sender) as GroupIsland ?? IslandNear(e.GetPosition(CardsHost));
+        if (island == null) { ClearTargets(); return; }
 
         if (e.Data.GetDataPresent(AppFormat)) e.Effects = DragDropEffects.Move;
         else if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effects = DragDropEffects.Copy;
@@ -731,16 +733,24 @@ public partial class DashboardSurface : UserControl
 
     void ClearTargets() { foreach (var c in Cards) c.IsDropTarget = false; }
 
+    /// <summary>Clears the highlight when a drag leaves the board altogether (not just moves onto a card).</summary>
+    void Scroller_DragLeave(object sender, DragEventArgs e)
+    {
+        var p = e.GetPosition(Scroller);
+        if (p.X < 0 || p.Y < 0 || p.X >= Scroller.ActualWidth || p.Y >= Scroller.ActualHeight) ClearTargets();
+    }
+
     void Card_DragLeave(object sender, DragEventArgs e)
     {
-        if (Context<DashboardCard>(sender) is { } card) card.IsDropTarget = false;
+        // Leaving one card usually means entering the gap or a neighbour, whose DragOver sets the highlight again.
     }
 
     void Card_Drop(object sender, DragEventArgs e)
     {
         e.Handled = true;
         ClearTargets();
-        if (Context<DashboardCard>(sender) is not GroupIsland island) return;
+        var island = Context<DashboardCard>(sender) as GroupIsland ?? IslandNear(e.GetPosition(CardsHost));
+        if (island == null) return;
         var group = island.IsUngrouped ? "" : island.Name;
         if (DraggedApp(e) is { } app) Host?.MoveToGroup(app, group);
         else if (e.Data.GetData(DataFormats.FileDrop) is string[] files) Host?.AddFiles(files, group);
@@ -749,10 +759,66 @@ public partial class DashboardSurface : UserControl
     GroupIsland? IslandAt(Point p) =>
         Cards.OfType<GroupIsland>().Where(i => Bounds(i).Contains(p)).OrderByDescending(i => i.Z).FirstOrDefault();
 
+    /// <summary>How far outside a group (in screen pixels) a drop still lands in it.</summary>
+    const double DropSlack = 32;
+
+    /// <summary>
+    /// The group a program would join if dropped here. Forgiving on purpose: the pointer can be on the group,
+    /// just outside its edge, or the carried card can simply overlap it.
+    /// </summary>
+    GroupIsland? IslandNear(Point p, Rect? carried = null)
+    {
+        if (IslandAt(p) is { } direct) return direct;
+        var islands = Cards.OfType<GroupIsland>().ToList();
+
+        // A carried card covering a good part of a group (biggest overlap wins).
+        if (carried is { } r && r.Width > 0)
+        {
+            var best = islands
+                .Select(i => (Island: i, Overlap: Overlap(r, Bounds(i))))
+                .Where(x => x.Overlap > 0.25 * r.Width * r.Height)
+                .OrderByDescending(x => x.Overlap)
+                .FirstOrDefault();
+            // A card being placed beside a group shouldn't be pulled in, so the pointer rule below is for tiles only.
+            return best.Island;
+        }
+
+        // The pointer just outside a group's edge (the nearest one).
+        var slack = DropSlack / zoom;
+        return islands
+            .Select(i => (Island: i, Distance: DistanceTo(Bounds(i), p)))
+            .Where(x => x.Distance <= slack)
+            .OrderBy(x => x.Distance)
+            .Select(x => x.Island)
+            .FirstOrDefault();
+    }
+
+    static double Overlap(Rect a, Rect b)
+    {
+        a.Intersect(b);
+        return a.IsEmpty ? 0 : a.Width * a.Height;
+    }
+
+    static double DistanceTo(Rect r, Point p)
+    {
+        var dx = Math.Max(0, Math.Max(r.Left - p.X, p.X - r.Right));
+        var dy = Math.Max(0, Math.Max(r.Top - p.Y, p.Y - r.Bottom));
+        return Math.Sqrt(dx * dx + dy * dy);
+    }
+
     // ----- dropping programs on empty board space places them there as single cards
 
     void Scroller_DragOver(object sender, DragEventArgs e)
     {
+        // In the gap right next to a group: that group lights up and takes the drop.
+        if ((e.Data.GetDataPresent(AppFormat) || e.Data.GetDataPresent(DataFormats.FileDrop))
+            && IslandNear(e.GetPosition(CardsHost)) is { } near)
+        {
+            foreach (var c in Cards) c.IsDropTarget = c == near;
+            e.Effects = e.Data.GetDataPresent(AppFormat) ? DragDropEffects.Move : DragDropEffects.Copy;
+            e.Handled = true;
+            return;
+        }
         ClearTargets();
         e.Effects = e.Data.GetDataPresent(AppFormat) ? (Locked ? DragDropEffects.None : DragDropEffects.Move)
                   : e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy
@@ -765,6 +831,13 @@ public partial class DashboardSurface : UserControl
         e.Handled = true;
         ClearTargets();
         var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+        if (IslandNear(e.GetPosition(CardsHost)) is { } near)
+        {
+            var group = near.IsUngrouped ? "" : near.Name;
+            if (DraggedApp(e) is { } dragged) Host?.MoveToGroup(dragged, group);
+            else if (files != null) Host?.AddFiles(files, group);
+            return;
+        }
         if (Locked)
         {
             // Nothing moves on a locked board, but new programs are still added (to Recently Added).

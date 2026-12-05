@@ -115,7 +115,11 @@ public static class ThemeManager
         res["TabBrush"] = glass ? res["SurfaceBrush"] : Brushes.Transparent;
         res["TabBorderBrush"] = glass ? res["LineBrush"] : Brushes.Transparent;
         res["TabCurrentBrush"] = glass ? res["AccentBrush"] : res["AccentSoftBrush"];
-        res["TabCurrentTextBrush"] = glass ? Brushes.White : res["TextBrush"];
+        // Text on accent-filled buttons and tabs: white, or near-black when the accent is very light.
+        var luminance = (0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B) / 255;
+        var onAccent = Frozen(new SolidColorBrush(luminance > 0.62 ? Color.FromRgb(0x14, 0x15, 0x1C) : Colors.White));
+        res["OnAccentBrush"] = onAccent;
+        res["TabCurrentTextBrush"] = glass ? onAccent : res["TextBrush"];
     }
 
     /// <summary>

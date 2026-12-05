@@ -180,6 +180,7 @@ public class GroupIsland : DashboardCard
     public override string Key => IsUngrouped ? "g:" + UngroupedKey : KeyFor(Name);
     public string Name { get; }
     public string Title => IsUngrouped ? "Not in a group" : Name;
+    public string DropLabel => IsUngrouped ? "Take out of its group" : $"Add to {Name}";
     public bool IsUngrouped { get; }
     public bool IsGroup => !IsUngrouped;
     public string Glyph => Layout.Glyph.Length > 0 ? Layout.Glyph : IsUngrouped ? "" : "";

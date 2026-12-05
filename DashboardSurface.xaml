@@ -134,6 +134,19 @@
                     </StackPanel>
                     <Thumb Style="{StaticResource ResizeGrip}" DragStarted="IslandGrip_DragStarted"
                            DragDelta="IslandGrip_DragDelta" DragCompleted="IslandGrip_DragCompleted" />
+                    <!-- Shown while a program is carried over (or near) this group: let go to add it here -->
+                    <Border IsHitTestVisible="False" Margin="-12,-8,-12,-12" CornerRadius="{DynamicResource CardRadius}"
+                            Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2"
+                            Visibility="{Binding IsDropTarget, Converter={StaticResource BoolToVis}}">
+                        <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="10" Padding="14,7"
+                                Background="{DynamicResource PopupBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{DynamicResource AccentHoverBrush}"
+                                           VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding DropLabel}" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" FontSize="13" />
+                            </StackPanel>
+                        </Border>
+                    </Border>
                 </Grid>
             </Border>
         </DataTemplate>
@@ -669,7 +682,7 @@
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsToday}" Value="True">
                                                     <Setter TargetName="Day" Property="Background" Value="{DynamicResource AccentBrush}" />
-                                                    <Setter TargetName="DayText" Property="Foreground" Value="White" />
+                                                    <Setter TargetName="DayText" Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
                                                     <Setter TargetName="DayText" Property="FontWeight" Value="SemiBold" />
                                                 </DataTrigger>
                                             </DataTemplate.Triggers>
@@ -949,7 +962,7 @@
                   PreviewMouseDown="Scroller_PreviewMouseDown" PreviewMouseMove="Scroller_PreviewMouseMove"
                   PreviewMouseUp="Scroller_PreviewMouseUp" LostMouseCapture="Scroller_LostMouseCapture"
                   PreviewMouseWheel="Scroller_PreviewMouseWheel"
-                  AllowDrop="True" DragOver="Scroller_DragOver" Drop="Scroller_Drop">
+                  AllowDrop="True" DragOver="Scroller_DragOver" Drop="Scroller_Drop" DragLeave="Scroller_DragLeave">
         <ScrollViewer.ContextMenu>
             <ContextMenu />
         </ScrollViewer.ContextMenu>

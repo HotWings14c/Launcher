@@ -21,6 +21,7 @@
     <SolidColorBrush x:Key="BgBrush" Color="#111217" />
     <SolidColorBrush x:Key="CardEdgeBrush" Color="#2A2D38" />
     <SolidColorBrush x:Key="AccentFillBrush" Color="#7C5CFF" />
+    <SolidColorBrush x:Key="OnAccentBrush" Color="White" />
     <CornerRadius x:Key="CardRadius">14</CornerRadius>
     <SolidColorBrush x:Key="SidebarBrush" Color="#16171D" />
     <SolidColorBrush x:Key="TabBrush" Color="Transparent" />
@@ -53,7 +54,7 @@
     <!-- ============ Buttons ============ -->
     <Style x:Key="AccentButton" TargetType="Button">
         <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
-        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="16,9" />
@@ -879,7 +880,7 @@
                     <StackPanel Orientation="Horizontal" Background="Transparent">
                         <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5" VerticalAlignment="Center"
                                 BorderBrush="{DynamicResource SwitchOffBrush}" Background="Transparent">
-                            <TextBlock x:Name="Tick" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="White"
+                            <TextBlock x:Name="Tick" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="{DynamicResource OnAccentBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
                         </Border>
                         <ContentPresenter x:Name="Label" Margin="10,0,0,0" VerticalAlignment="Center" />
