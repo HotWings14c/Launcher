@@ -29,6 +29,7 @@ public class AppSettings
     public string Theme { get; set; } = "Dark";       // Dark, Midnight, Light
     public string Accent { get; set; } = "#7C5CFF";
     public string AccentBeforeGlass { get; set; } = "";
+    public bool TutorialShown { get; set; }
 }
 
 public class AppData

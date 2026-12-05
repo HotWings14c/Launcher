@@ -10,7 +10,7 @@ namespace Launcher;
 public sealed class UpdateService
 {
     /// <summary>Where releases are published (a public GitHub repository).</summary>
-    public const string RepoUrl = "https://github.com/OWNER/Launcher";
+    public const string RepoUrl = "https://github.com/HotWings14c/Launcher";
 
     readonly UpdateManager? manager;
     UpdateInfo? ready;

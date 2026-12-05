@@ -103,6 +103,7 @@ public partial class MainWindow : Window, IDashboardHost
 
         InitDashboard();
         InitUpdates();
+        InitTutorial();
         (data.Settings.AllView == "List" ? ViewList : ViewBoard).IsChecked = true;
         ready = true;
         RebuildCategories();
@@ -163,13 +164,15 @@ public partial class MainWindow : Window, IDashboardHost
 
         EmptyState.Visibility = !onSettings && (boardMode ? Board.Cards.Count == 0 : view.Count == 0)
             ? Visibility.Visible : Visibility.Collapsed;
+        EmptyState.IsHitTestVisible = !boardMode; // on the board, right-clicks go through to it
         (EmptyGlyph.Text, EmptyTitle.Text, EmptyText.Text) =
             q.Length > 0 ? ("", "No matches", "Try a different name, or press Esc to clear the search.")
+            : boardMode && apps.Count > 0 ? ("\uE8A9", "This page is empty", "Right-click here to add a group or widget, or drag a card onto this page's tab.")
             : current?.Kind switch
             {
                 NavKind.Favorites => ("", "No favorites yet", "Right-click a program and choose Add to favorites."),
                 NavKind.Recent => ("", "Nothing launched yet", "Programs you open will show up here."),
-                NavKind.Category => ("", "This category is empty", "Drop programs here, or right-click a program, choose Edit and pick this category."),
+                NavKind.Category => ("", "This group is empty", "Drop programs here, or right-click a program, choose Edit and pick this group."),
                 _ => ("", "Nothing here yet", "Drag programs, shortcuts or folders onto this window, or click Add program.")
             };
     }
@@ -1553,6 +1556,33 @@ public partial class MainWindow : Window, IDashboardHost
         ShowUpdateStatus();
         loadingSettings = false;
     }
+
+    // ---------------------------------------------------------------- Tutorial
+
+    /// <summary>Walks a new user through the basics the first time the window appears.</summary>
+    void InitTutorial()
+    {
+        if (data.Settings.TutorialShown) return;
+        DependencyPropertyChangedEventHandler? handler = null;
+        handler = (_, e) =>
+        {
+            if (e.NewValue is not true || data.Settings.TutorialShown) return;
+            IsVisibleChanged -= handler;
+            Dispatcher.InvokeAsync(ShowTutorial, DispatcherPriority.ApplicationIdle);
+        };
+        IsVisibleChanged += handler;
+    }
+
+    void ShowTutorial()
+    {
+        if (!IsVisible) return;
+        data.Settings.TutorialShown = true;
+        Save();
+        var hotkey = data.Settings.HotkeyEnabled && hotkeyRegistered ? HotkeyText : "your hotkey (set it in Settings)";
+        new TutorialWindow(hotkey) { Owner = this }.ShowDialog();
+    }
+
+    void ShowTutorial_Click(object sender, RoutedEventArgs e) => ShowTutorial();
 
     // ---------------------------------------------------------------- Updates
 

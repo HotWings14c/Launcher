@@ -400,7 +400,7 @@
                 </Border.ContextMenu>
                 <Grid Height="{Binding ContentHeight}">
                     <DockPanel>
-                        <TextBlock Text="NOTES" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SubTextBrush}" Margin="4,0,0,8" />
+                        <TextBlock DockPanel.Dock="Top" Text="NOTES" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SubTextBrush}" Margin="4,0,0,8" />
                         <TextBox Style="{StaticResource NoteBox}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
                                  Tag="Type a note…" LostFocus="Notes_LostFocus" Cursor="IBeam" />
                     </DockPanel>
@@ -464,7 +464,7 @@
                 </Border.ContextMenu>
                 <Grid Height="{Binding ContentHeight}">
                     <DockPanel>
-                        <TextBlock Text="DISK SPACE" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SubTextBrush}" Margin="4,0,0,8" />
+                        <TextBlock DockPanel.Dock="Top" Text="DISK SPACE" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SubTextBrush}" Margin="4,0,0,8" />
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <ItemsControl ItemsSource="{Binding Drives}">
                                 <ItemsControl.ItemTemplate>
@@ -538,7 +538,7 @@
                 </Border.ContextMenu>
                 <Grid Height="{Binding ContentHeight}">
                     <DockPanel>
-                        <TextBlock Text="VOLUME MIXER" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SubTextBrush}" Margin="4,0,0,8" />
+                        <TextBlock DockPanel.Dock="Top" Text="VOLUME MIXER" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SubTextBrush}" Margin="4,0,0,8" />
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Cursor="Arrow">
                             <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>

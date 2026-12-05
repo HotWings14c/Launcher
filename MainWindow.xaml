@@ -449,6 +449,15 @@
                         <Border Style="{StaticResource SettingsCard}">
                             <StackPanel>
                             <DockPanel Style="{StaticResource SettingRow}">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Show tutorial" Padding="14,7"
+                                        VerticalAlignment="Center" Click="ShowTutorial_Click" />
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Tutorial" />
+                                    <TextBlock Style="{StaticResource SettingDesc}" Text="A quick tour of the basics: adding programs, groups, the board, widgets and search." />
+                                </StackPanel>
+                            </DockPanel>
+                            <Border Style="{StaticResource RowDivider}" />
+                            <DockPanel Style="{StaticResource SettingRow}">
                                 <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Open folder" Padding="14,7"
                                         VerticalAlignment="Center" Click="OpenDataFolder_Click" />
                                 <StackPanel>
