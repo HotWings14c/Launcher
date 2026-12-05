@@ -27,7 +27,7 @@
             <MenuItem Header="Edit…" Tag="&#xE70F;" Click="Edit_Click" />
             <MenuItem Header="Open file location" Tag="&#xE838;" Click="Location_Click" />
             <Separator Style="{StaticResource MenuSeparator}" />
-            <MenuItem Header="Remove from Launcher" Tag="&#xE74D;" Click="Remove_Click"
+            <MenuItem Header="Remove from EDASH" Tag="&#xE74D;" Click="Remove_Click"
                       Foreground="{DynamicResource DangerBrush}" />
         </ContextMenu>
 

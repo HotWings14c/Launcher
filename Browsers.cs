@@ -382,7 +382,7 @@ public static class Browsers
         {
             var exe = Environment.ProcessPath ?? "";
             using var key = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{Protocol}");
-            key.SetValue(null, "URL:Launcher");
+            key.SetValue(null, "URL:EDASH");
             key.SetValue("URL Protocol", "");
             using (var icon = key.CreateSubKey("DefaultIcon")) icon.SetValue(null, $"\"{exe}\",0");
             using var command = key.CreateSubKey(@"shell\open\command");

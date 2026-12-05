@@ -29,7 +29,7 @@
                 <StackPanel>
                     <TextBlock Text="Add programs" FontSize="20" FontWeight="SemiBold" />
                     <TextBlock Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0"
-                               Text="Tick everything you want, then click Add. Programs already in your Launcher are marked." />
+                               Text="Tick everything you want, then click Add. Programs already in EDASH are marked." />
                 </StackPanel>
             </DockPanel>
 

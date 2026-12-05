@@ -60,7 +60,7 @@ public sealed class UpdateService
                 Changed?.Invoke();
                 await manager.DownloadUpdatesAsync(info);
                 ready = info;
-                Status = $"Version {info.TargetFullRelease.Version} is ready. It installs the next time the Launcher is hidden or restarted.";
+                Status = $"Version {info.TargetFullRelease.Version} is ready. It installs the next time EDASH is hidden or restarted.";
             }
         }
         catch (Exception ex)

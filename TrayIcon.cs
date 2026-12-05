@@ -21,7 +21,7 @@ sealed class TrayIcon : IDisposable
         this.window = window;
         icon = new Forms.NotifyIcon
         {
-            Text = "Launcher",
+            Text = "EDASH",
             Icon = LoadIcon(),
             Visible = true
         };
@@ -63,7 +63,7 @@ sealed class TrayIcon : IDisposable
         }
         if (favorites.Count > 0) menu.Items.Add(Separator());
 
-        var open = new MenuItem { Header = "Open Launcher", Tag = "", FontWeight = FontWeights.SemiBold };
+        var open = new MenuItem { Header = "Open EDASH", Tag = "", FontWeight = FontWeights.SemiBold };
         open.Click += (_, _) => window.ShowFromTray();
         menu.Items.Add(open);
         var hotkey = new MenuItem { Header = $"Change hotkey…  ({window.HotkeyText})", Tag = "\uE765" };

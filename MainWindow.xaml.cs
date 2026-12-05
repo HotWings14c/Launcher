@@ -1455,7 +1455,7 @@ public partial class MainWindow : Window, IDashboardHost
         }
         if (quiet) return added;
 
-        if (added.Count == 0) { ShowToast("Already in your Launcher."); return added; }
+        if (added.Count == 0) { ShowToast("Already in EDASH."); return added; }
         Save();
         Refresh();
         ShowToast(added.Count == 1 ? $"Added {added[0].Name}." : $"Added {added.Count} programs.");
@@ -1994,7 +1994,7 @@ public partial class MainWindow : Window, IDashboardHost
         {
             data.Settings.TrayHintShown = true;
             Save();
-            tray?.ShowHint("Launcher is still running",
+            tray?.ShowHint("EDASH is still running",
                 hotkeyRegistered ? $"Press {HotkeyText} or click the tray icon to open it." : "Click the tray icon to open it.");
         }
     }
@@ -2007,9 +2007,9 @@ public partial class MainWindow : Window, IDashboardHost
         if (hwnd == IntPtr.Zero) return;
         if (hotkeyRegistered) UnregisterHotKey(hwnd, HotkeyId);
         hotkeyRegistered = false;
-        if (!data.Settings.HotkeyEnabled) { tray?.SetTooltip("Launcher"); return; }
+        if (!data.Settings.HotkeyEnabled) { tray?.SetTooltip("EDASH"); return; }
         hotkeyRegistered = RegisterHotKey(hwnd, HotkeyId, data.Settings.HotkeyModifiers | Hotkey.NoRepeat, data.Settings.HotkeyKey);
-        tray?.SetTooltip(hotkeyRegistered ? $"Launcher ({HotkeyText})" : "Launcher");
+        tray?.SetTooltip(hotkeyRegistered ? $"EDASH ({HotkeyText})" : "EDASH");
     }
 
     /// <summary>Lets you record a different global hotkey.</summary>
@@ -2076,7 +2076,7 @@ public partial class MainWindow : Window, IDashboardHost
         StartupSwitch.IsChecked = startup;
         StartupDesc.Text = startup && !StartupManager.PointsAtThisCopy
             ? $"Windows starts {StartupManager.RegisteredPath}. Turn this off and on again to use this copy instead."
-            : "Open the Launcher automatically when you sign in.";
+            : "Open EDASH automatically when you sign in.";
         StartHiddenSwitch.IsChecked = s.StartHidden;
         StartHiddenSwitch.IsEnabled = startup;
         CloseToTraySwitch.IsChecked = s.CloseToTray;
@@ -2118,7 +2118,7 @@ public partial class MainWindow : Window, IDashboardHost
         if (ThemeManager.TryParse(s.Accent, out var accentColor)) AccentSpectrum.SetColor(accentColor);
 
         DataPathText.Text = Storage.Folder;
-        VersionText.Text = $"Launcher {updates.Version}  ·  .NET {Environment.Version.ToString(2)}";
+        VersionText.Text = $"EDASH {updates.Version}  ·  .NET {Environment.Version.ToString(2)}";
         ShowUpdateStatus();
         loadingSettings = false;
     }
@@ -2166,7 +2166,7 @@ public partial class MainWindow : Window, IDashboardHost
 
             // Nobody's looking: install straight away and come back hidden in the tray.
             if (!IsVisible) { ApplyUpdate(hidden: true); return; }
-            ShowToast($"Launcher {updates.ReadyVersion} is ready.", "Restart now", () => ApplyUpdate(hidden: false));
+            ShowToast($"EDASH {updates.ReadyVersion} is ready.", "Restart now", () => ApplyUpdate(hidden: false));
         };
         if (!updates.IsInstalled) return;
 
@@ -2211,7 +2211,7 @@ public partial class MainWindow : Window, IDashboardHost
             try
             {
                 if (on) StartupManager.Enable(); else StartupManager.Disable();
-                ShowToast(on ? "The Launcher will start with Windows." : "The Launcher won't start with Windows.");
+                ShowToast(on ? "EDASH will start with Windows." : "EDASH won't start with Windows.");
             }
             catch (Exception ex) { ShowToast("Couldn't change start-up: " + ex.Message); }
         }
@@ -2512,14 +2512,14 @@ public partial class MainWindow : Window, IDashboardHost
         {
             Title = "Choose a backup to restore",
             InitialDirectory = Backup.Folder,
-            Filter = "Launcher backups|*.json"
+            Filter = "EDASH backups|*.json"
         };
         if (dlg.ShowDialog(this) != true) return;
-        if (!Backup.IsValid(dlg.FileName)) { ShowToast("That file isn't a Launcher backup."); return; }
+        if (!Backup.IsValid(dlg.FileName)) { ShowToast("That file isn't an EDASH backup."); return; }
 
         var answer = MessageBox.Show(this,
             "Replace your current programs, groups, board and settings with this backup?\n\n" +
-            "Your current setup is backed up first, so you can go back. The Launcher will restart.",
+            "Your current setup is backed up first, so you can go back. EDASH will restart.",
             "Restore backup", MessageBoxButton.OKCancel, MessageBoxImage.Question);
         if (answer != MessageBoxResult.OK) return;
 

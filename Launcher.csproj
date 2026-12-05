@@ -8,7 +8,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyTitle>Launcher</AssemblyTitle>
+    <AssemblyTitle>EDASH</AssemblyTitle>
+    <Product>EDASH</Product>
     <Version>1.4.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <!-- Program.Main runs Velopack's install/update steps before the app starts -->
@@ -21,6 +22,7 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="app.ico" />
+    <Resource Include="edash.png" />
   </ItemGroup>
   <ItemGroup>
     <!-- Reads CPU temperature and fan speeds from LibreHardwareMonitor when it's running -->

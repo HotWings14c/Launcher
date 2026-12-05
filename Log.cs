@@ -55,7 +55,7 @@ public static class Log
             Error("Unexpected error", e.Exception);
             e.Handled = true; // keep running
             if (app.MainWindow is MainWindow window)
-                window.ShowToast("Something went wrong, but the Launcher kept running. Details are in Settings → Report a problem.");
+                window.ShowToast("Something went wrong, but EDASH kept running. Details are in Settings → Report a problem.");
         };
     }
 
@@ -63,9 +63,9 @@ public static class Log
     public static string WriteReport(string summary)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Launcher problem report");
+        sb.AppendLine("EDASH problem report");
         sb.AppendLine($"Created: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-        sb.AppendLine($"Launcher: {typeof(Log).Assembly.GetName().Version}");
+        sb.AppendLine($"EDASH: {typeof(Log).Assembly.GetName().Version}");
         sb.AppendLine($"Windows: {Environment.OSVersion.VersionString}");
         sb.AppendLine($".NET: {Environment.Version}");
         sb.AppendLine($"Screens: {string.Join(", ", System.Windows.Forms.Screen.AllScreens.Select(s => $"{s.Bounds.Width}x{s.Bounds.Height}{(s.Primary ? " (main)" : "")}"))}");
@@ -87,7 +87,7 @@ public static class Log
         catch (Exception ex) { sb.AppendLine($"(couldn't read the log: {ex.Message})"); }
 
         var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        var path = Path.Combine(desktop, $"Launcher problem report {DateTime.Now:yyyy-MM-dd HHmm}.txt");
+        var path = Path.Combine(desktop, $"EDASH problem report {DateTime.Now:yyyy-MM-dd HHmm}.txt");
         File.WriteAllText(path, sb.ToString());
         return path;
     }

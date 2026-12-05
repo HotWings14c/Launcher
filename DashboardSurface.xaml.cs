@@ -477,7 +477,7 @@ public partial class DashboardSurface : UserControl
         else if (card is AppCard single)
         {
             menu.Items.Add(Separator());
-            menu.Items.Add(Item("Remove from Launcher", "\uE74D", () => Host?.RemoveApp(single.App), danger: true));
+            menu.Items.Add(Item("Remove from EDASH", "\uE74D", () => Host?.RemoveApp(single.App), danger: true));
         }
     }
 

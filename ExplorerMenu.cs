@@ -32,7 +32,7 @@ public static class ExplorerMenu
             foreach (var root in Roots)
             {
                 using var verb = Registry.CurrentUser.CreateSubKey($@"{root}\{Verb}");
-                verb.SetValue(null, "Add to Launcher");
+                verb.SetValue(null, "Add to EDASH");
                 verb.SetValue("Icon", $"\"{ExePath}\",0");
                 using var command = verb.CreateSubKey("command");
                 command.SetValue(null, $"\"{ExePath}\" {AddArgument} \"%1\"");

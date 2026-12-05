@@ -22,7 +22,7 @@ public partial class TutorialWindow : Window
 
         steps = new[]
         {
-            new Step("", "Welcome to Launcher",
+            new Step("", "Welcome to EDASH",
                 "Your programs, games and websites in one place, ready whenever you need them.",
                 new[]
                 {
@@ -34,7 +34,7 @@ public partial class TutorialWindow : Window
                 new[]
                 {
                     new Tip("", "Click Add program in the sidebar and tick apps from the list: installed apps, your Steam, Epic and Riot games, or whatever's open right now."),
-                    new Tip("", "Or drag files onto the window, copy a file or web address and press Ctrl+V, or right-click it in File Explorer and choose Add to Launcher."),
+                    new Tip("", "Or drag files onto the window, copy a file or web address and press Ctrl+V, or right-click it in File Explorer and choose Add to EDASH."),
                     new Tip("", "Right-click a tile to edit it, give it a picture or colour, or run it as administrator."),
                 }),
             new Step("", "Keep things in groups",
@@ -67,7 +67,7 @@ public partial class TutorialWindow : Window
                 new[]
                 {
                     new Tip("", "Typing anywhere searches all your programs. Press Enter to open the first match."),
-                    new Tip("", "Press Esc to clear the search. Press it again to hide the Launcher."),
+                    new Tip("", "Press Esc to clear the search. Press it again to hide EDASH."),
                     new Tip("\uE7F4", "A small bar under a tile means it's already open. Clicking it switches to that window; hold Shift to open another."),
                     new Tip("\uE765", "Give a program its own keyboard shortcut: right-click it, choose Edit, then Keyboard shortcut."),
                     new Tip("\uE774", "No match? Quick search offers a web search instead. Type yt, gh or w and a space first to search YouTube, GitHub or Wikipedia."),
@@ -78,7 +78,7 @@ public partial class TutorialWindow : Window
                 {
                     new Tip("", "Pick a colour scheme, including Glass, and any accent colour, or set your own background picture."),
                     new Tip("\uE753", "Your setup is backed up every day to OneDrive, so it's easy to restore on a new PC."),
-                    new Tip("", "Start the Launcher with Windows, or show a board on a second screen."),
+                    new Tip("", "Start EDASH with Windows, or show a board on a second screen."),
                     new Tip("", "Updates install by themselves. You can see this tutorial again from Settings."),
                 }),
         };
