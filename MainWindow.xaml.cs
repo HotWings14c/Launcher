@@ -1,0 +1,1826 @@
+using System.IO;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
+
+namespace Launcher;
+
+public partial class MainWindow : Window, IDashboardHost
+{
+    readonly AppData data;
+    readonly ObservableCollection<AppEntry> apps;
+    readonly ListCollectionView view;
+    readonly AppComparer comparer = new();
+    readonly ObservableCollection<NavItem> navItems = new();
+    readonly ObservableCollection<NavItem> categoryItems = new();
+    readonly DispatcherTimer clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly MediaService media = new();
+    readonly HardwareMonitor hardware = new();
+    readonly DispatcherTimer hardwareTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    bool hardwareBusy;
+    readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    readonly DispatcherTimer sidebarTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
+    TrayIcon? tray;
+
+    NavItem? current;
+    string sortMode = "Name";
+    bool ready;
+    bool syncingSelection;
+    Action? toastAction;
+
+    public MainWindow()
+    {
+        data = Storage.Load();
+        ThemeManager.Apply(data.Settings.Theme, data.Settings.Accent);
+        InitializeComponent();
+
+        foreach (var a in data.Apps) a.RefreshState();
+        apps = new ObservableCollection<AppEntry>(data.Apps);
+        view = new ListCollectionView(apps) { Filter = Matches, CustomSort = comparer };
+        AppGrid.ItemsSource = view;
+        clockTimer.Start();
+        media.Changed += () => Dispatcher.InvokeAsync(() => { foreach (var w in AllCards().OfType<MediaWidget>()) w.Update(media); });
+        _ = media.InitAsync();
+        hardwareTimer.Tick += async (_, _) =>
+        {
+            var showing = AllCards().OfType<HardwareWidget>().Any() && (display != null || (IsVisible && WindowState != WindowState.Minimized));
+            if (hardwareBusy || !showing) return;
+            hardwareBusy = true;
+            try
+            {
+                var snapshot = await Task.Run(hardware.Read);
+                foreach (var w in AllCards().OfType<HardwareWidget>()) w.Update(snapshot);
+            }
+            catch { }
+            finally { hardwareBusy = false; }
+        };
+        hardwareTimer.Start();
+
+        navItems.Add(new NavItem { Kind = NavKind.All, Name = "All programs", Glyph = "" });
+        navItems.Add(new NavItem { Kind = NavKind.Favorites, Name = "Favorites", Glyph = "" });
+        navItems.Add(new NavItem { Kind = NavKind.Recent, Name = "Recent", Glyph = "" });
+        NavList.ItemsSource = navItems;
+        CategoryList.ItemsSource = categoryItems;
+        BottomNav.ItemsSource = new[] { new NavItem { Kind = NavKind.Settings, Name = "Settings", Glyph = "\uE713" } };
+
+        foreach (var (name, hex) in ThemeManager.Accents)
+        {
+            var swatch = new RadioButton
+            {
+                Style = (Style)FindResource("Swatch"),
+                GroupName = "Accent",
+                Tag = hex,
+                ToolTip = name,
+                Background = new System.Windows.Media.SolidColorBrush(
+                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex))
+            };
+            swatch.Checked += Accent_Checked;
+            AccentSwatches.Children.Add(swatch);
+        }
+
+        toastTimer.Tick += (_, _) => HideToast();
+        sidebarTimer.Tick += SidebarTimer_Tick;
+        ApplySidebarPinned(data.Settings.SidebarPinned);
+        tray = new TrayIcon(this);
+
+        // Restore settings
+        Width = Math.Max(MinWidth, data.Settings.Width);
+        Height = Math.Max(MinHeight, data.Settings.Height);
+        sortMode = data.Settings.SortMode;
+        ApplyTileSize(data.Settings.TileSize);
+        (sortMode switch { "Used" => SortUsed, "Recent" => SortRecent, _ => SortName }).IsChecked = true;
+        (data.Settings.TileSize switch { "S" => SizeS, "L" => SizeL, _ => SizeM }).IsChecked = true;
+
+        InitDashboard();
+        InitUpdates();
+        (data.Settings.AllView == "List" ? ViewList : ViewBoard).IsChecked = true;
+        ready = true;
+        RebuildCategories();
+        NavList.SelectedIndex = 0;
+    }
+
+    // ---------------------------------------------------------------- View
+
+    bool Matches(object o)
+    {
+        if (o is not AppEntry a) return false;
+
+        // Searching looks through everything, whatever is selected in the sidebar.
+        var q = SearchBox.Text.Trim();
+        if (q.Length > 0)
+            return a.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || a.Category.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || System.IO.Path.GetFileName(a.Path).Contains(q, StringComparison.OrdinalIgnoreCase);
+
+        return current?.Kind switch
+        {
+            NavKind.Favorites => a.IsFavorite,
+            NavKind.Recent => a.LastLaunched != null,
+            NavKind.Category => a.Category.Equals(current.Name, StringComparison.OrdinalIgnoreCase),
+            _ => true
+        };
+    }
+
+    void Refresh()
+    {
+        if (!ready) return;
+
+        var q = SearchBox.Text.Trim();
+        comparer.Mode = current?.Kind == NavKind.Recent ? "Recent" : sortMode;
+        boardMode = current?.Kind == NavKind.All && q.Length == 0 && data.Settings.AllView == "Board";
+        view.Refresh();
+        RebuildBoards();
+
+        navItems[0].Count = apps.Count;
+        navItems[1].Count = apps.Count(a => a.IsFavorite);
+        navItems[2].Count = apps.Count(a => a.LastLaunched != null);
+        foreach (var c in categoryItems)
+            c.Count = apps.Count(a => a.Category.Equals(c.Name, StringComparison.OrdinalIgnoreCase));
+        NoCategoriesText.Visibility = categoryItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        ViewTitle.Text = q.Length > 0 ? $"Results for “{q}”" : current?.Name ?? "All programs";
+        var shown = boardMode ? apps.Count : view.Count;
+        ViewCount.Text = shown == 1 ? "1 program" : $"{shown} programs";
+
+        var onSettings = current?.Kind == NavKind.Settings;
+        SettingsPanel.Visibility = onSettings ? Visibility.Visible : Visibility.Collapsed;
+        TilesScroller.Visibility = onSettings || boardMode ? Visibility.Collapsed : Visibility.Visible;
+        Board.Visibility = boardMode && !onSettings ? Visibility.Visible : Visibility.Collapsed;
+        BoardTools.Visibility = boardMode && !onSettings ? Visibility.Visible : Visibility.Collapsed;
+        ViewToggle.Visibility = current?.Kind == NavKind.All && q.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        HeaderTools.Visibility = onSettings ? Visibility.Collapsed : Visibility.Visible;
+        ViewCount.Visibility = onSettings ? Visibility.Collapsed : Visibility.Visible;
+
+        EmptyState.Visibility = !onSettings && (boardMode ? Board.Cards.Count == 0 : view.Count == 0)
+            ? Visibility.Visible : Visibility.Collapsed;
+        (EmptyGlyph.Text, EmptyTitle.Text, EmptyText.Text) =
+            q.Length > 0 ? ("", "No matches", "Try a different name, or press Esc to clear the search.")
+            : current?.Kind switch
+            {
+                NavKind.Favorites => ("", "No favorites yet", "Right-click a program and choose Add to favorites."),
+                NavKind.Recent => ("", "Nothing launched yet", "Programs you open will show up here."),
+                NavKind.Category => ("", "This category is empty", "Drop programs here, or right-click a program, choose Edit and pick this category."),
+                _ => ("", "Nothing here yet", "Drag programs, shortcuts or folders onto this window, or click Add program.")
+            };
+    }
+
+    void ApplyTileSize(string size)
+    {
+        var (w, h, icon) = size switch
+        {
+            "S" => (100.0, 100.0, 32.0),
+            "L" => (156.0, 152.0, 64.0),
+            _ => (124.0, 124.0, 48.0)
+        };
+        Resources["TileWidth"] = w;
+        Resources["TileHeight"] = h;
+        Resources["TileIconSize"] = icon;
+        var (cell, miniIcon) = size switch { "S" => (80.0, 28.0), "L" => (112.0, 48.0), _ => (94.0, 36.0) };
+        System.Windows.Application.Current.Resources["MiniCell"] = cell;
+        System.Windows.Application.Current.Resources["MiniIcon"] = miniIcon;
+        data.Settings.TileSize = size;
+        if (ready) RecomputeBoards();
+    }
+
+    // ---------------------------------------------------------------- Sidebar
+
+    void RebuildCategories(string? select = null)
+    {
+        var names = data.Categories
+            .Concat(apps.Select(a => a.Category))
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        data.Categories = names;
+
+        select ??= current?.Kind == NavKind.Category ? current.Name : null;
+
+        syncingSelection = true;
+        categoryItems.Clear();
+        foreach (var n in names)
+            categoryItems.Add(new NavItem { Kind = NavKind.Category, Name = n, Glyph = "" });
+        syncingSelection = false;
+
+        if (select != null)
+        {
+            var match = categoryItems.FirstOrDefault(c => c.Name.Equals(select, StringComparison.OrdinalIgnoreCase));
+            if (match != null) CategoryList.SelectedItem = match;
+            else NavList.SelectedIndex = 0;
+        }
+        Refresh();
+    }
+
+    void NavList_SelectionChanged(object sender, SelectionChangedEventArgs e) => SelectFrom(NavList);
+    void CategoryList_SelectionChanged(object sender, SelectionChangedEventArgs e) => SelectFrom(CategoryList);
+    void BottomNav_SelectionChanged(object sender, SelectionChangedEventArgs e) => SelectFrom(BottomNav);
+
+    // The sidebar has three lists; picking in one clears the others.
+    void SelectFrom(ListBox source)
+    {
+        if (syncingSelection || source.SelectedItem is not NavItem item) return;
+        syncingSelection = true;
+        foreach (var list in new[] { NavList, CategoryList, BottomNav })
+            if (list != source) list.SelectedItem = null;
+        syncingSelection = false;
+
+        current = item;
+        if (item.Kind == NavKind.Settings)
+        {
+            if (SearchBox.Text.Length > 0) SearchBox.Clear();
+            LoadSettingsPage();
+        }
+        Refresh();
+    }
+
+    void NewCategory_Click(object sender, RoutedEventArgs e) => CreateGroup(CurrentPage);
+
+    void RenameCategory_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is NavItem item) RenameGroup(item.Name);
+    }
+
+    void DeleteCategory_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is NavItem item) DeleteGroup(item.Name);
+    }
+
+    void RenameGroup(string oldName)
+    {
+        var name = InputDialog.Ask(this, "Rename group", "Group name", oldName)?.Trim();
+        if (string.IsNullOrEmpty(name) || name == oldName) return;
+        RenameGroupTo(oldName, name);
+    }
+
+    void RenameGroupTo(string oldName, string name)
+    {
+        foreach (var a in apps.Where(a => a.Category.Equals(oldName, StringComparison.OrdinalIgnoreCase)))
+            a.Category = name;
+        if (data.Islands.Remove(oldName.ToLowerInvariant(), out var size))
+            data.Islands[name.ToLowerInvariant()] = size;
+        var orderIndex = data.DashboardOrder.IndexOf(GroupIsland.KeyFor(oldName));
+        if (orderIndex >= 0) data.DashboardOrder[orderIndex] = GroupIsland.KeyFor(name);
+        data.Categories.RemoveAll(c => c.Equals(oldName, StringComparison.OrdinalIgnoreCase));
+        data.Categories.Add(name);
+
+        var wasOpen = current?.Kind == NavKind.Category && current.Name.Equals(oldName, StringComparison.OrdinalIgnoreCase);
+        RebuildCategories(wasOpen ? name : null);
+        Save();
+    }
+
+    void DeleteGroup(string name)
+    {
+        var moved = apps.Where(a => a.Category.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var a in moved) a.Category = "";
+        data.Categories.RemoveAll(c => c.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var orderIndex = data.DashboardOrder.IndexOf(GroupIsland.KeyFor(name));
+        if (orderIndex >= 0) data.DashboardOrder.RemoveAt(orderIndex);
+
+        if (current?.Kind == NavKind.Category && current.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+        {
+            current = null;
+            NavList.SelectedIndex = 0;
+        }
+        RebuildCategories();
+        Save();
+
+        ShowToast($"Deleted “{name}”. Its programs are still in All programs.", "Undo", () =>
+        {
+            foreach (var a in moved) a.Category = name;
+            data.Categories.Add(name);
+            if (orderIndex >= 0) data.DashboardOrder.Insert(Math.Min(orderIndex, data.DashboardOrder.Count), GroupIsland.KeyFor(name));
+            RebuildCategories();
+            Save();
+        });
+    }
+
+    // ---------------------------------------------------------------- Dashboard (the main window hosts the boards)
+
+    bool boardMode;  // All programs shown as a board of cards (vs. a plain list)
+    DisplayWindow? display;
+    readonly NetworkMonitor network = new();
+    readonly Dictionary<string, WeatherResult?> weatherCache = new();
+    readonly DispatcherTimer slowTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    IReadOnlyList<MixerRow> lastMixer = Array.Empty<MixerRow>();
+    int slowTicks;
+    readonly ObservableCollection<PageTab> pageTabs = new();
+
+    IEnumerable<DashboardCard> AllCards() =>
+        display == null ? Board.Cards : Board.Cards.Concat(display.Surface.Cards);
+
+    public bool LayoutLocked => data.Settings.LockLayout;
+    public IReadOnlyList<PageInfo> Pages => data.Pages;
+    public MediaService Media => media;
+    public AppEntry? FindApp(string id) => apps.FirstOrDefault(a => a.Id.ToString() == id);
+
+    string PageOrHome(string id) => data.Pages.Any(p => p.Id == id) ? id : data.Pages[0].Id;
+    string CurrentPage => PageOrHome(data.Settings.CurrentPage);
+
+    void InitDashboard()
+    {
+        Board.Host = this;
+        Board.Zoom = Math.Clamp(data.Settings.Zoom, DashboardSurface.MinZoom, DashboardSurface.MaxZoom);
+        ZoomButton.Content = $"{Board.Zoom * 100:0}%";
+        Board.ZoomChanged += z =>
+        {
+            data.Settings.Zoom = z;
+            ZoomButton.Content = $"{z * 100:0}%";
+            Save();
+        };
+        PagesBar.ItemsSource = pageTabs;
+        ApplyLock();
+
+        clockTimer.Tick += (_, _) =>
+        {
+            var cards = AllCards().ToList();
+            foreach (var clock in cards.OfType<ClockWidget>()) clock.Tick();
+            if (cards.OfType<NetworkWidget>().Any())
+            {
+                network.Sample();
+                foreach (var n in cards.OfType<NetworkWidget>()) n.Update(network);
+            }
+        };
+
+        slowTimer.Tick += (_, _) =>
+        {
+            slowTicks++;
+            var cards = AllCards().ToList();
+            if (cards.OfType<MixerWidget>().Any())
+            {
+                lastMixer = AudioMixer.Read();
+                foreach (var m in cards.OfType<MixerWidget>()) m.Update(lastMixer);
+            }
+            if (slowTicks % 30 == 0) foreach (var d in cards.OfType<DiskWidget>()) d.Refresh();
+            if (slowTicks % 30 == 0) foreach (var w in cards.OfType<WeatherWidget>()) _ = UpdateWeatherAsync(w);
+        };
+        slowTimer.Start();
+
+        if (data.Settings.DisplayEnabled) Dispatcher.InvokeAsync(OpenDisplay, DispatcherPriority.ApplicationIdle);
+    }
+
+    /// <summary>Builds the cards for one page: its groups, the "not in a group" island and its widgets.</summary>
+    List<DashboardCard> BuildCards(string pageId)
+    {
+        var order = Comparer<AppEntry>.Create((x, y) => comparer.Compare(x, y));
+        var byKey = new Dictionary<string, DashboardCard>();
+
+        foreach (var c in categoryItems)
+        {
+            var members = apps.Where(a => a.Category.Equals(c.Name, StringComparison.OrdinalIgnoreCase)).OrderBy(a => a, order).ToList();
+            var layout = GroupLayout(c.Name, members.Count);
+            if (PageOrHome(layout.Page) != pageId) continue;
+            var island = new GroupIsland(c.Name, members, layout);
+            byKey[island.Key] = island;
+        }
+
+        var loose = apps.Where(a => a.Category.Length == 0).OrderBy(a => a, order).ToList();
+        if (loose.Count > 0)
+        {
+            var layout = GroupLayout(GroupIsland.UngroupedKey, loose.Count);
+            if (PageOrHome(layout.Page) == pageId)
+            {
+                var island = new GroupIsland("", loose, layout, ungrouped: true);
+                byKey[island.Key] = island;
+            }
+        }
+
+        foreach (var w in data.Widgets.Where(w => PageOrHome(w.Page) == pageId))
+        {
+            var card = CreateWidget(w);
+            byKey[card.Key] = card;
+        }
+
+        // Saved order decides which card is drawn on top.
+        foreach (var key in byKey.Keys.Where(k => !data.DashboardOrder.Contains(k)).ToList()) data.DashboardOrder.Add(key);
+        var result = byKey.Values.OrderBy(c => data.DashboardOrder.IndexOf(c.Key)).ToList();
+        for (int i = 0; i < result.Count; i++) result[i].Z = i;
+        return result;
+    }
+
+    IslandLayout GroupLayout(string name, int count)
+    {
+        var key = name.ToLowerInvariant();
+        if (!data.Islands.TryGetValue(key, out var layout))
+        {
+            layout = new IslandLayout { Cols = Math.Clamp(count, 3, 4), Rows = count > 4 ? 2 : 1, Page = data.Pages[0].Id };
+            data.Islands[key] = layout;
+        }
+        return layout;
+    }
+
+    WidgetCard CreateWidget(WidgetInfo w)
+    {
+        WidgetCard card = w.Type switch
+        {
+            "media" => new MediaWidget(w),
+            "hardware" => new HardwareWidget(w),
+            "weather" => new WeatherWidget(w),
+            "notes" => new NotesWidget(w),
+            "todo" => new TodoWidget(w),
+            "disk" => new DiskWidget(w),
+            "network" => new NetworkWidget(w),
+            "mixer" => new MixerWidget(w),
+            _ => new ClockWidget(w)
+        };
+        switch (card)
+        {
+            case MediaWidget m: m.Update(media); break;
+            case HardwareWidget h: h.Update(hardware.Last); break;
+            case NetworkWidget n: n.Update(network); break;
+            case MixerWidget x: x.Update(lastMixer); break;
+            case WeatherWidget weather:
+                weather.Show(weatherCache.GetValueOrDefault(w.Id));
+                if (!weatherCache.ContainsKey(w.Id)) _ = UpdateWeatherAsync(weather);
+                break;
+        }
+        return card;
+    }
+
+    void RebuildBoards()
+    {
+        if (boardMode)
+        {
+            Board.PageId = CurrentPage;
+            Board.SetCards(BuildCards(CurrentPage));
+        }
+        else Board.Cards.Clear();
+
+        if (display != null)
+        {
+            display.Surface.PageId = PageOrHome(data.Settings.DisplayPage);
+            display.Surface.SetCards(BuildCards(display.Surface.PageId));
+        }
+        RefreshPageTabs();
+    }
+
+    void RecomputeBoards()
+    {
+        Board.RecomputeAll();
+        display?.Surface.RecomputeAll();
+    }
+
+    // ----- cards
+
+    public void CardLayoutChanged(DashboardCard card)
+    {
+        // Whatever was moved last stays on top.
+        data.DashboardOrder.Remove(card.Key);
+        data.DashboardOrder.Add(card.Key);
+        Save();
+        // Keep the other screen in step if it shows the same page.
+        var onBoard = Board.Cards.Contains(card);
+        if (display != null && (onBoard ? display.Surface.PageId == Board.PageId : Board.PageId == display.Surface.PageId)) RebuildBoards();
+        else foreach (var c in (onBoard ? Board.Cards : display!.Surface.Cards)) c.Z = data.DashboardOrder.IndexOf(c.Key);
+    }
+
+    public void SetCardColor(DashboardCard card, string hex)
+    {
+        card.Layout.Color = hex;
+        card.LookChanged();
+        Save();
+    }
+
+    public void ToggleLock()
+    {
+        data.Settings.LockLayout = !data.Settings.LockLayout;
+        ApplyLock();
+        Save();
+        ShowToast(data.Settings.LockLayout ? "Layout locked. Cards can't be moved or resized." : "Layout unlocked.");
+    }
+
+    void ApplyLock()
+    {
+        var locked = data.Settings.LockLayout;
+        System.Windows.Application.Current.Resources["GripVisibility"] = locked ? Visibility.Collapsed : Visibility.Visible;
+        LockButton.Content = locked ? "" : "";
+        LockButton.ToolTip = locked ? "Layout locked — click to unlock" : "Lock the layout";
+        LockButton.Foreground = locked ? (System.Windows.Media.Brush)FindResource("AccentHoverBrush") : (System.Windows.Media.Brush)FindResource("SubTextBrush");
+    }
+
+    void Lock_Click(object sender, RoutedEventArgs e) => ToggleLock();
+    void Zoom_Click(object sender, RoutedEventArgs e) => Board.Zoom = 1;
+
+    void View_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: string view } || !ready) return;
+        data.Settings.AllView = view;
+        Save();
+        Refresh();
+    }
+
+    // ----- pages
+
+    public class PageTab : System.ComponentModel.INotifyPropertyChanged
+    {
+        bool isCurrent, isDropHover;
+        public required PageInfo Info { get; init; }
+        public string Name => Info.Name;
+        public bool IsCurrent { get => isCurrent; set { isCurrent = value; Changed(nameof(IsCurrent)); } }
+        public bool IsDropHover { get => isDropHover; set { if (isDropHover == value) return; isDropHover = value; Changed(nameof(IsDropHover)); } }
+        void Changed(string n) => PropertyChanged?.Invoke(this, new(n));
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    void RefreshPageTabs()
+    {
+        pageTabs.Clear();
+        foreach (var p in data.Pages) pageTabs.Add(new PageTab { Info = p, IsCurrent = p.Id == CurrentPage });
+    }
+
+    void SwitchPage(string id)
+    {
+        data.Settings.CurrentPage = id;
+        Save();
+        if (current?.Kind != NavKind.All || SearchBox.Text.Length > 0) { SearchBox.Clear(); NavList.SelectedIndex = 0; }
+        if (!boardMode && data.Settings.AllView != "Board") ViewBoard.IsChecked = true;
+        Refresh();
+    }
+
+    void PageTab_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is PageTab tab) SwitchPage(tab.Info.Id);
+    }
+
+    PageInfo? AskNewPage()
+    {
+        var name = InputDialog.Ask(this, "New page", "Page name", $"Page {data.Pages.Count + 1}")?.Trim();
+        if (string.IsNullOrEmpty(name)) return null;
+        var page = new PageInfo { Name = name };
+        data.Pages.Add(page);
+        return page;
+    }
+
+    void NewPage_Click(object sender, RoutedEventArgs e)
+    {
+        if (AskNewPage() is { } page) SwitchPage(page.Id);
+    }
+
+    void RenamePage_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not PageTab tab) return;
+        var name = InputDialog.Ask(this, "Rename page", "Page name", tab.Info.Name)?.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+        tab.Info.Name = name;
+        Save();
+        RefreshPageTabs();
+    }
+
+    void DeletePage_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not PageTab tab) return;
+        if (data.Pages.Count == 1) { ShowToast("You need at least one page."); return; }
+        var page = tab.Info;
+        data.Pages.Remove(page);
+        var home = data.Pages[0].Id;
+        // Its cards move to the first page rather than disappearing.
+        foreach (var layout in data.Islands.Values.Cast<IslandLayout>().Concat(data.Widgets).Where(l => l.Page == page.Id))
+        {
+            layout.Page = home;
+            layout.X = layout.Y = -1;
+        }
+        if (data.Settings.CurrentPage == page.Id) data.Settings.CurrentPage = home;
+        if (data.Settings.DisplayPage == page.Id) data.Settings.DisplayPage = home;
+        Save();
+        Refresh();
+        ShowToast($"Deleted page “{page.Name}”. Its cards moved to “{data.Pages[0].Name}”.");
+    }
+
+    public void MoveCardToPage(DashboardCard card, string pageId)
+    {
+        card.Layout.Page = pageId;
+        card.Layout.X = card.Layout.Y = -1; // find a free spot on the new page
+        Save();
+        Refresh();
+        ShowToast($"Moved to “{data.Pages.First(p => p.Id == pageId).Name}”.", "Go there", () => SwitchPage(pageId));
+    }
+
+    public void NewPageWithCard(DashboardCard card)
+    {
+        if (AskNewPage() is { } page) MoveCardToPage(card, page.Id);
+    }
+
+    PageTab? TabAt(Point screenPoint)
+    {
+        if (!BoardTools.IsVisible) return null;
+        foreach (var tab in pageTabs)
+        {
+            if (PagesBar.ItemContainerGenerator.ContainerFromItem(tab) is not FrameworkElement el || !el.IsVisible) continue;
+            var topLeft = el.PointToScreen(new Point(0, 0));
+            var bottomRight = el.PointToScreen(new Point(el.ActualWidth, el.ActualHeight));
+            if (screenPoint.X >= topLeft.X && screenPoint.X <= bottomRight.X && screenPoint.Y >= topLeft.Y - 6 && screenPoint.Y <= bottomRight.Y + 6)
+                return tab;
+        }
+        return null;
+    }
+
+    public void CardMoving(DashboardCard card, Point screenPoint)
+    {
+        var hover = TabAt(screenPoint);
+        foreach (var tab in pageTabs) tab.IsDropHover = tab == hover && tab.Info.Id != PageOrHome(card.Layout.Page);
+    }
+
+    public bool CardDropped(DashboardCard card, Point screenPoint)
+    {
+        var tab = TabAt(screenPoint);
+        foreach (var t in pageTabs) t.IsDropHover = false;
+        if (tab == null || tab.Info.Id == PageOrHome(card.Layout.Page)) return false;
+        MoveCardToPage(card, tab.Info.Id);
+        return true;
+    }
+
+    // ----- groups
+
+    public void OpenGroup(GroupIsland island)
+    {
+        if (island.IsUngrouped)
+        {
+            ViewList.IsChecked = true; // shows every program as a list
+            return;
+        }
+        var match = categoryItems.FirstOrDefault(c => c.Name.Equals(island.Name, StringComparison.OrdinalIgnoreCase));
+        if (match != null) CategoryList.SelectedItem = match;
+    }
+
+    public void OpenAll(GroupIsland island)
+    {
+        var list = island.Apps.Where(a => !a.IsMissing).ToList();
+        if (list.Count == 0) { ShowToast("There's nothing to open in this group."); return; }
+        foreach (var a in list) Launch(a);
+        ShowToast(list.Count == 1 ? $"Opening {list[0].Name}." : $"Opening {list.Count} programs from “{island.Name}”.");
+    }
+
+    public void EditGroup(GroupIsland island)
+    {
+        var dlg = new GroupEditDialog(island.Name, island.Layout.Color, island.Layout.Glyph) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        island.Layout.Color = dlg.ColorHex;
+        island.Layout.Glyph = dlg.Glyph;
+        if (dlg.GroupName.Length > 0 && dlg.GroupName != island.Name) RenameGroupTo(island.Name, dlg.GroupName);
+        Save();
+        Refresh();
+    }
+
+    public void DeleteGroup(GroupIsland island) => DeleteGroup(island.Name);
+    public void NewGroup(string pageId) => CreateGroup(pageId);
+    public void AddProgram() => Add_Click(this, new RoutedEventArgs());
+    public void AddFiles(string[] files, string group) => AddPaths(files, group);
+
+    void CreateGroup(string pageId)
+    {
+        var name = InputDialog.Ask(this, "New group", "Group name", "")?.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+        var exists = data.Categories.Contains(name, StringComparer.OrdinalIgnoreCase);
+        if (!exists)
+        {
+            data.Categories.Add(name);
+            data.Islands[name.ToLowerInvariant()] = new IslandLayout { Cols = 4, Rows = 1, Page = pageId };
+        }
+        RebuildCategories(current?.Kind == NavKind.All ? null : name);
+        Save();
+        if (!exists) ShowToast($"Created “{name}”. Drag programs onto it to fill it.");
+    }
+
+    // ----- programs
+
+    public void ToggleFavorite(AppEntry a) { a.IsFavorite = !a.IsFavorite; Save(); Refresh(); }
+
+    public void EditApp(AppEntry a)
+    {
+        var dlg = new EditAppWindow(a, data.Categories) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        dlg.ApplyTo(a);
+        a.RefreshState();
+        if (a.Category.Length > 0 && !data.Categories.Contains(a.Category, StringComparer.OrdinalIgnoreCase))
+            data.Categories.Add(a.Category);
+        RebuildCategories();
+        Save();
+    }
+
+    public void OpenLocation(AppEntry a)
+    {
+        if (a.Path.Contains("://")) { Launch(a); return; }
+        if (!File.Exists(a.Path) && !Directory.Exists(a.Path)) { ShowToast($"Can't find {a.Path}"); return; }
+        Process.Start("explorer.exe", $"/select,\"{a.Path}\"")?.Dispose();
+    }
+
+    public void RemoveApp(AppEntry a)
+    {
+        var index = apps.IndexOf(a);
+        apps.Remove(a);
+        Save();
+        Refresh();
+        ShowToast($"Removed {a.Name}.", "Undo", () =>
+        {
+            apps.Insert(Math.Min(index, apps.Count), a);
+            Save();
+            Refresh();
+        });
+    }
+
+    void IDashboardHost.Launch(AppEntry app, bool admin) => Launch(app, admin);
+
+    public void MoveToGroup(AppEntry app, string group)
+    {
+        if (app.Category.Equals(group, StringComparison.OrdinalIgnoreCase)) return;
+        var old = app.Category;
+        app.Category = group;
+        Save();
+        Refresh();
+        ShowToast(group.Length > 0 ? $"Moved {app.Name} to “{group}”." : $"Took {app.Name} out of “{old}”.",
+            "Undo", () => { app.Category = old; Save(); Refresh(); });
+    }
+
+    // ----- websites
+
+    static readonly System.Net.Http.HttpClient iconClient = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    public void AddWebsite(string group)
+    {
+        var dlg = new WebsiteDialog { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        var url = dlg.Url;
+        if (apps.Any(a => a.Path.Equals(url, StringComparison.OrdinalIgnoreCase))) { ShowToast("That website is already here."); return; }
+
+        var entry = new AppEntry { Name = dlg.SiteName, Path = url, Category = group };
+        if (group.Length == 0 && current?.Kind == NavKind.Category) entry.Category = current.Name;
+        entry.RefreshState();
+        apps.Add(entry);
+        Save();
+        Refresh();
+        ShowToast($"Added {entry.Name}.");
+        _ = FetchSiteIconAsync(entry);
+    }
+
+    void AddWebsite_Click(object sender, RoutedEventArgs e) =>
+        AddWebsite(current?.Kind == NavKind.Category ? current.Name : "");
+
+    /// <summary>Downloads the site's icon so the tile looks like the website.</summary>
+    async Task FetchSiteIconAsync(AppEntry entry)
+    {
+        try
+        {
+            var host = new Uri(entry.Path).Host;
+            var folder = System.IO.Path.Combine(Storage.Folder, "icons");
+            Directory.CreateDirectory(folder);
+            var file = System.IO.Path.Combine(folder, host + ".png");
+            if (!File.Exists(file))
+            {
+                var bytes = await iconClient.GetByteArrayAsync($"https://www.google.com/s2/favicons?domain={Uri.EscapeDataString(host)}&sz=128");
+                await File.WriteAllBytesAsync(file, bytes);
+            }
+            entry.IconPath = file;
+            entry.RefreshState();
+            Save();
+            Refresh();
+        }
+        catch { /* keeps the browser icon */ }
+    }
+
+    // ----- widgets
+
+    public void AddWidget(string type, string pageId)
+    {
+        var info = type switch
+        {
+            "media" => new WidgetInfo { Cols = 4, Rows = 1 },
+            "hardware" => new WidgetInfo { Cols = 7, Rows = 3 },
+            "weather" => new WidgetInfo { Cols = 5, Rows = 2 },
+            "notes" => new WidgetInfo { Cols = 3, Rows = 2 },
+            "todo" => new WidgetInfo { Cols = 3, Rows = 3 },
+            "disk" => new WidgetInfo { Cols = 4, Rows = 2 },
+            "network" => new WidgetInfo { Cols = 4, Rows = 1 },
+            "mixer" => new WidgetInfo { Cols = 5, Rows = 3 },
+            _ => new WidgetInfo { Cols = 3, Rows = 1 }
+        };
+        info.Type = type;
+        info.Page = pageId;
+        if (type == "weather")
+        {
+            var city = InputDialog.Ask(this, "Weather", "City", "Chicago")?.Trim();
+            if (string.IsNullOrEmpty(city)) return;
+            info.City = city;
+        }
+        data.Widgets.Add(info);
+        Save();
+        if (Board.PageId == pageId && (current?.Kind != NavKind.All || SearchBox.Text.Length > 0 || !boardMode))
+        {
+            SearchBox.Clear();
+            ViewBoard.IsChecked = true;
+            NavList.SelectedIndex = 0;
+        }
+        Refresh();
+        if (type == "weather") _ = LocateWeatherAsync(info);
+        if (type == "mixer") { lastMixer = AudioMixer.Read(); foreach (var m in AllCards().OfType<MixerWidget>()) m.Update(lastMixer); }
+    }
+
+    public void RemoveWidget(WidgetCard widget)
+    {
+        var info = widget.Info;
+        var index = data.Widgets.IndexOf(info);
+        data.Widgets.Remove(info);
+        Save();
+        Refresh();
+        ShowToast("Widget removed.", "Undo", () =>
+        {
+            data.Widgets.Insert(Math.Min(index, data.Widgets.Count), info);
+            Save();
+            Refresh();
+        });
+    }
+
+    public void WidgetAction(WidgetCard widget, string action)
+    {
+        switch (widget, action)
+        {
+            case (ClockWidget clock, "seconds"):
+                clock.Info.ShowSeconds = !clock.Info.ShowSeconds;
+                foreach (var c in AllCards().OfType<ClockWidget>().Where(c => c.Info == clock.Info)) c.OptionsChanged();
+                break;
+            case (ClockWidget clock, "24h"):
+                clock.Info.Use24Hour = !clock.Info.Use24Hour;
+                foreach (var c in AllCards().OfType<ClockWidget>().Where(c => c.Info == clock.Info)) c.OptionsChanged();
+                break;
+            case (WeatherWidget weather, "location"):
+                var city = InputDialog.Ask(this, "Weather", "City", weather.Info.City)?.Trim();
+                if (string.IsNullOrEmpty(city)) return;
+                weather.Info.City = city;
+                weather.Info.Latitude = weather.Info.Longitude = 0;
+                _ = LocateWeatherAsync(weather.Info);
+                break;
+            case (WeatherWidget weather, "units"):
+                weather.Info.UseCelsius = !weather.Info.UseCelsius;
+                _ = UpdateWeatherAsync(weather, force: true);
+                break;
+            case (WeatherWidget weather, "refresh"):
+                _ = UpdateWeatherAsync(weather, force: true);
+                break;
+            case (TodoWidget todo, "clear"):
+                foreach (var done in todo.Items.Where(i => i.Done).ToList()) todo.Remove(done);
+                break;
+            case (DiskWidget disk, "refresh"):
+                disk.Refresh();
+                break;
+            case (MixerWidget, "settings"):
+                Process.Start(new ProcessStartInfo("ms-settings:apps-volume") { UseShellExecute = true })?.Dispose();
+                break;
+        }
+        Save();
+    }
+
+    async Task LocateWeatherAsync(WidgetInfo info)
+    {
+        try
+        {
+            var found = await WeatherService.FindCityAsync(info.City);
+            if (found is not { } f) { ShowToast($"Couldn't find “{info.City}”. Right-click the weather widget to try another city."); return; }
+            info.City = f.Name;
+            info.Latitude = f.Lat;
+            info.Longitude = f.Lon;
+            Save();
+        }
+        catch { ShowToast("Couldn't reach the weather service."); return; }
+        foreach (var w in AllCards().OfType<WeatherWidget>().Where(w => w.Info == info)) await UpdateWeatherAsync(w, force: true);
+    }
+
+    async Task UpdateWeatherAsync(WeatherWidget widget, bool force = false)
+    {
+        var info = widget.Info;
+        if (info.Latitude == 0 && info.Longitude == 0)
+        {
+            if (info.City.Length > 0 && !force) await LocateWeatherAsync(info);
+            else widget.Show(null);
+            return;
+        }
+        if (!force && DateTime.Now - widget.LastUpdate < TimeSpan.FromMinutes(15) && weatherCache.TryGetValue(info.Id, out var cached))
+        {
+            widget.Show(cached);
+            return;
+        }
+        var result = await WeatherService.GetAsync(info.Latitude, info.Longitude, info.UseCelsius);
+        weatherCache[info.Id] = result;
+        foreach (var w in AllCards().OfType<WeatherWidget>().Where(w => w.Info == info))
+        {
+            w.LastUpdate = DateTime.Now;
+            w.Show(result);
+        }
+    }
+
+    // ----- second-screen display
+
+    static Forms.Screen[] Screens() => Forms.Screen.AllScreens;
+
+    Forms.Screen? DisplayScreen()
+    {
+        var screens = Screens();
+        return screens.FirstOrDefault(s => s.DeviceName == data.Settings.DisplayScreen)
+            ?? screens.FirstOrDefault(s => !s.Primary)
+            ?? (screens.Length > 0 ? screens[0] : null);
+    }
+
+    void OpenDisplay()
+    {
+        CloseDisplayWindow();
+        if (DisplayScreen() is not { } screen) return;
+        data.Settings.DisplayScreen = screen.DeviceName;
+        display = new DisplayWindow(screen);
+        display.Surface.Host = this;
+        display.Surface.IsDisplay = true;
+        display.Surface.Zoom = Math.Clamp(data.Settings.DisplayZoom, DashboardSurface.MinZoom, DashboardSurface.MaxZoom);
+        display.Surface.ZoomChanged += z => { data.Settings.DisplayZoom = z; Save(); };
+        display.Show();
+        RebuildBoards();
+    }
+
+    void CloseDisplayWindow()
+    {
+        if (display == null) return;
+        var d = display;
+        display = null;
+        d.Close();
+    }
+
+    public void CloseDisplay()
+    {
+        data.Settings.DisplayEnabled = false;
+        CloseDisplayWindow();
+        Save();
+        if (current?.Kind == NavKind.Settings) LoadSettingsPage();
+    }
+
+    void ApplyDisplaySetting()
+    {
+        if (data.Settings.DisplayEnabled) OpenDisplay();
+        else CloseDisplayWindow();
+    }
+
+    // ---------------------------------------------------------------- Dragging programs (list view and sidebar)
+
+    const string AppFormat = DashboardSurface.AppFormat;
+    Point dragStart;
+    AppEntry? dragCandidate;
+
+    void Tile_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        dragStart = e.GetPosition(this);
+        dragCandidate = (sender as FrameworkElement)?.DataContext as AppEntry;
+    }
+
+    void Tile_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (dragCandidate is not AppEntry app || e.LeftButton != MouseButtonState.Pressed) return;
+        var p = e.GetPosition(this);
+        if (Math.Abs(p.X - dragStart.X) < 8 && Math.Abs(p.Y - dragStart.Y) < 8) return;
+        dragCandidate = null;
+        DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(AppFormat, app.Id.ToString()), DragDropEffects.Move);
+    }
+
+    void Window_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => dragCandidate = null;
+
+    AppEntry? DraggedApp(DragEventArgs e) => e.Data.GetData(AppFormat) is string id ? FindApp(id) : null;
+
+    void CategoryItem_DragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(AppFormat)) return;
+        e.Effects = DragDropEffects.Move;
+        e.Handled = true;
+    }
+
+    void CategoryItem_Drop(object sender, DragEventArgs e)
+    {
+        if (DraggedApp(e) is not { } app || (sender as FrameworkElement)?.DataContext is not NavItem item) return;
+        e.Handled = true;
+        MoveToGroup(app, item.Name);
+    }
+
+    // ---------------------------------------------------------------- Adding
+
+    void Add_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Add programs",
+            Filter = "Programs and shortcuts|*.exe;*.lnk;*.url;*.bat;*.cmd;*.appref-ms|All files|*.*",
+            Multiselect = true,
+            DereferenceLinks = false
+        };
+        if (dlg.ShowDialog(this) == true) AddPaths(dlg.FileNames);
+    }
+
+    void AddPaths(IEnumerable<string> paths, string? group = null)
+    {
+        int added = 0;
+        foreach (var p in paths)
+        {
+            if (apps.Any(a => a.Path.Equals(p, StringComparison.OrdinalIgnoreCase))) continue;
+
+            var entry = new AppEntry { Name = DisplayNameFor(p), Path = p };
+            if (group != null) entry.Category = group;
+            else if (current?.Kind == NavKind.Category) entry.Category = current.Name;
+            if (current?.Kind == NavKind.Favorites) entry.IsFavorite = true;
+            entry.RefreshState();
+            apps.Add(entry);
+            added++;
+        }
+
+        if (added == 0) { ShowToast("Already in your Launcher."); return; }
+        Save();
+        Refresh();
+        ShowToast(added == 1 ? "Added 1 program." : $"Added {added} programs.");
+    }
+
+    static string DisplayNameFor(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            var name = new DirectoryInfo(path).Name;
+            return string.IsNullOrEmpty(name) ? path : name;
+        }
+        return System.IO.Path.GetFileNameWithoutExtension(path);
+    }
+
+    // ---------------------------------------------------------------- Drag and drop
+
+    void Window_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            e.Effects = DragDropEffects.Copy;
+            DropText.Text = current?.Kind == NavKind.Category ? $"Drop to add to “{current.Name}”" : "Drop to add";
+            DropOverlay.Visibility = Visibility.Visible;
+        }
+        else e.Effects = DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    void Window_DragLeave(object sender, DragEventArgs e)
+    {
+        // DragLeave also fires when moving between child elements; only hide when really leaving.
+        var p = e.GetPosition(this);
+        if (p.X > 0 && p.Y > 0 && p.X < ActualWidth && p.Y < ActualHeight) return;
+        DropOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    void Window_Drop(object sender, DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) AddPaths(files);
+    }
+
+    // ---------------------------------------------------------------- Tiles
+
+    static AppEntry? EntryOf(object sender) => (sender as FrameworkElement)?.DataContext as AppEntry;
+
+    void Tile_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Launch(a); }
+    void Open_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Launch(a); }
+    void RunAdmin_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Launch(a, forceAdmin: true); }
+
+    void Favorite_Click(object sender, RoutedEventArgs e)
+    {
+        if (EntryOf(sender) is not { } a) return;
+        a.IsFavorite = !a.IsFavorite;
+        Save();
+        Refresh();
+    }
+
+    void Edit_Click(object sender, RoutedEventArgs e)
+    {
+        if (EntryOf(sender) is not { } a) return;
+        var dlg = new EditAppWindow(a, data.Categories) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+
+        dlg.ApplyTo(a);
+        a.RefreshState();
+        if (a.Category.Length > 0 && !data.Categories.Contains(a.Category, StringComparer.OrdinalIgnoreCase))
+            data.Categories.Add(a.Category);
+        RebuildCategories();
+        Save();
+    }
+
+    void Location_Click(object sender, RoutedEventArgs e)
+    {
+        if (EntryOf(sender) is not { } a) return;
+        if (!File.Exists(a.Path) && !Directory.Exists(a.Path))
+        {
+            ShowToast($"Can't find {a.Path}");
+            return;
+        }
+        Process.Start("explorer.exe", $"/select,\"{a.Path}\"")?.Dispose();
+    }
+
+    void Remove_Click(object sender, RoutedEventArgs e)
+    {
+        if (EntryOf(sender) is not { } a) return;
+        var index = apps.IndexOf(a);
+        apps.Remove(a);
+        Save();
+        Refresh();
+        ShowToast($"Removed {a.Name}.", "Undo", () =>
+        {
+            apps.Insert(Math.Min(index, apps.Count), a);
+            Save();
+            Refresh();
+        });
+    }
+
+    void Launch(AppEntry a, bool forceAdmin = false)
+    {
+        // Ignore a second click that lands right after the first (double-clicking a tile).
+        if (a.LastLaunched is { } last && (DateTime.Now - last).TotalSeconds < 1.5) return;
+        try
+        {
+            var psi = new ProcessStartInfo(a.Path) { UseShellExecute = true, Arguments = a.Arguments };
+
+            var workDir = a.WorkingDirectory;
+            if (string.IsNullOrWhiteSpace(workDir) && a.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                workDir = System.IO.Path.GetDirectoryName(a.Path);
+            if (!string.IsNullOrWhiteSpace(workDir) && Directory.Exists(workDir))
+                psi.WorkingDirectory = workDir;
+
+            if (forceAdmin || a.RunAsAdmin) psi.Verb = "runas";
+
+            Process.Start(psi)?.Dispose();
+
+            a.LaunchCount++;
+            a.LastLaunched = DateTime.Now;
+            Save();
+            Refresh();
+            if (data.Settings.HideAfterLaunch) HideToTray();
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            // The user said no to the administrator prompt.
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Couldn't open {a.Name}: {ex.Message}");
+        }
+    }
+
+    // ---------------------------------------------------------------- Search and keyboard
+
+    void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (current?.Kind == NavKind.Settings && SearchBox.Text.Length > 0) NavList.SelectedIndex = 0;
+        else Refresh();
+    }
+
+    void SearchBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            if (view.Cast<AppEntry>().FirstOrDefault() is { } first) Launch(first);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            // Esc clears the search; pressed again it tucks the Launcher away.
+            if (SearchBox.Text.Length > 0) SearchBox.Clear();
+            else HideToTray();
+            e.Handled = true;
+        }
+    }
+
+    void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control) return;
+        if (e.Key == Key.F) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; }
+        else if (e.Key == Key.N) { Add_Click(this, new RoutedEventArgs()); e.Handled = true; }
+        else if (e.Key is Key.D0 or Key.NumPad0 && Board.IsVisible) { Board.Zoom = 1; e.Handled = true; }
+    }
+
+    // Start typing anywhere to search.
+    void Window_PreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (Keyboard.FocusedElement is TextBox || string.IsNullOrWhiteSpace(e.Text) || char.IsControl(e.Text[0])) return;
+        SearchBox.Focus();
+        SearchBox.Text += e.Text;
+        SearchBox.CaretIndex = SearchBox.Text.Length;
+        e.Handled = true;
+    }
+
+    // ---------------------------------------------------------------- Toolbar
+
+    void Sort_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: string mode }) return;
+        sortMode = mode;
+        data.Settings.SortMode = mode;
+        if (!ready) return;
+        Refresh();
+        Save();
+    }
+
+    void Size_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: string size }) return;
+        ApplyTileSize(size);
+        if (ready) Save();
+    }
+
+    // ---------------------------------------------------------------- Toast
+
+    void ShowToast(string message, string? actionText = null, Action? action = null)
+    {
+        ToastText.Text = message;
+        toastAction = action;
+        ToastAction.Content = actionText ?? "";
+        ToastAction.Visibility = action != null ? Visibility.Visible : Visibility.Collapsed;
+        Toast.Visibility = Visibility.Visible;
+        toastTimer.Stop();
+        toastTimer.Start();
+    }
+
+    void HideToast()
+    {
+        toastTimer.Stop();
+        toastAction = null;
+        Toast.Visibility = Visibility.Collapsed;
+    }
+
+    void ToastAction_Click(object sender, RoutedEventArgs e)
+    {
+        var action = toastAction;
+        HideToast();
+        action?.Invoke();
+    }
+
+    // ---------------------------------------------------------------- Saving
+
+    public void Save()
+    {
+        data.Apps = apps.ToList();
+        try { Storage.Save(data); }
+        catch (Exception ex) { ShowToast("Couldn't save: " + ex.Message); }
+    }
+
+    // ---------------------------------------------------------------- Sidebar (auto-hide)
+
+    const double SidebarWidth = 236;
+    bool sidebarPinned;
+    bool sidebarShown;
+    bool sidebarMenuOpen;
+    int sidebarAwayTicks;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct POINT { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    static extern bool GetCursorPos(out POINT point);
+
+    void ApplySidebarPinned(bool pinned)
+    {
+        sidebarPinned = pinned;
+        data.Settings.SidebarPinned = pinned;
+        sidebarTimer.Stop();
+        SidebarShift.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, null);
+        SidebarShift.X = pinned ? 0 : -SidebarWidth;
+        sidebarShown = pinned;
+        Sidebar.Effect = null;
+
+        MainArea.Margin = new Thickness(pinned ? SidebarWidth : 0, 0, 0, 0);
+        MenuButton.Visibility = pinned ? Visibility.Collapsed : Visibility.Visible;
+        EdgeZone.Visibility = pinned ? Visibility.Collapsed : Visibility.Visible;
+        SearchBox.Margin = new Thickness(pinned ? 24 : 58, 10, 0, 0);
+        PinButton.Content = pinned ? "" : "";
+        PinButton.ToolTip = pinned ? "Auto-hide the sidebar" : "Keep the sidebar open";
+        AutoHideSwitch.IsChecked = !pinned;
+    }
+
+    void ShowSidebar()
+    {
+        if (sidebarPinned || sidebarShown) return;
+        sidebarShown = true;
+        sidebarAwayTicks = 0;
+        Sidebar.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 30, ShadowDepth = 0, Opacity = 0.6 };
+        AnimateSidebar(0, 150);
+        sidebarTimer.Start();
+    }
+
+    void HideSidebar()
+    {
+        if (sidebarPinned || !sidebarShown) return;
+        sidebarShown = false;
+        sidebarTimer.Stop();
+        AnimateSidebar(-SidebarWidth, 130);
+    }
+
+    void AnimateSidebar(double to, int ms)
+    {
+        var anim = new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(ms))
+        {
+            EasingFunction = new System.Windows.Media.Animation.CubicEase
+            {
+                EasingMode = to == 0 ? System.Windows.Media.Animation.EasingMode.EaseOut : System.Windows.Media.Animation.EasingMode.EaseIn
+            }
+        };
+        anim.Completed += (_, _) => { if (!sidebarShown && !sidebarPinned) Sidebar.Effect = null; };
+        SidebarShift.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, anim);
+    }
+
+    // Checks a few times a second whether the mouse has left the sidebar.
+    void SidebarTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized) { HideSidebar(); return; }
+        if (sidebarMenuOpen || OwnedWindows.Count > 0) return;
+
+        if (CursorIsOver(Sidebar) || CursorIsOver(EdgeZone) || CursorIsOver(MenuButton))
+        {
+            sidebarAwayTicks = 0;
+            return;
+        }
+        if (++sidebarAwayTicks >= 2) HideSidebar(); // about a tenth of a second of grace
+    }
+
+    static bool CursorIsOver(FrameworkElement element)
+    {
+        if (!element.IsVisible || PresentationSource.FromVisual(element) == null || !GetCursorPos(out var p)) return false;
+        var topLeft = element.PointToScreen(new Point(0, 0));
+        var bottomRight = element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight));
+        return p.X >= topLeft.X && p.X <= bottomRight.X && p.Y >= topLeft.Y && p.Y <= bottomRight.Y;
+    }
+
+    void Reveal_MouseEnter(object sender, MouseEventArgs e) => ShowSidebar();
+    void MenuButton_Click(object sender, RoutedEventArgs e) => ShowSidebar();
+
+    void Pin_Click(object sender, RoutedEventArgs e)
+    {
+        ApplySidebarPinned(!sidebarPinned);
+        Save();
+    }
+
+    void Sidebar_ContextMenuOpening(object sender, ContextMenuEventArgs e) => sidebarMenuOpen = true;
+    void Sidebar_ContextMenuClosing(object sender, ContextMenuEventArgs e) => sidebarMenuOpen = false;
+
+    // ---------------------------------------------------------------- Tray, hotkey and visibility
+
+    const int HotkeyId = 0x4C41;
+    const int WM_HOTKEY = 0x0312;
+
+    [DllImport("user32.dll")]
+    static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint vk);
+
+    [DllImport("user32.dll")]
+    static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+    bool exiting;
+    bool hotkeyRegistered;
+
+    IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_HOTKEY && wParam.ToInt32() == HotkeyId)
+        {
+            ToggleVisibility();
+            handled = true;
+        }
+        else if (msg == WM_GETMINMAXINFO)
+        {
+            // Maximize to the monitor's work area so the taskbar stays visible.
+            var monitor = MonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */);
+            var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info))
+            {
+                var mmi = Marshal.PtrToStructure<MINMAXINFO>(lParam);
+                mmi.ptMaxPosition.X = info.rcWork.Left - info.rcMonitor.Left;
+                mmi.ptMaxPosition.Y = info.rcWork.Top - info.rcMonitor.Top;
+                mmi.ptMaxSize.X = info.rcWork.Right - info.rcWork.Left;
+                mmi.ptMaxSize.Y = info.rcWork.Bottom - info.rcWork.Top;
+                // With an auto-hiding taskbar the work area is the whole screen; leave a 2px strip
+                // so Windows doesn't treat us as full-screen and the taskbar can still slide up.
+                if (info.rcWork.Bottom == info.rcMonitor.Bottom) mmi.ptMaxSize.Y -= 2;
+                Marshal.StructureToPtr(mmi, lParam, true);
+            }
+        }
+        return IntPtr.Zero;
+    }
+
+    const int WM_GETMINMAXINFO = 0x0024;
+
+    [StructLayout(LayoutKind.Sequential)] struct POINTI { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct RECTI { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MINMAXINFO { public POINTI ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize, ptMaxTrackSize; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MONITORINFO { public int cbSize; public RECTI rcMonitor, rcWork; public uint dwFlags; }
+
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+    /// <summary>Brings the window to the front with the search box ready.</summary>
+    public void ShowFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        // Nudge Windows into putting us in front of whatever is focused.
+        Topmost = true;
+        Topmost = false;
+        SearchBox.Focus();
+        SearchBox.SelectAll();
+    }
+
+    /// <summary>Shows the window, or hides it if it's already in front.</summary>
+    public void ToggleVisibility()
+    {
+        if (IsVisible && IsActive && WindowState != WindowState.Minimized) HideToTray();
+        else ShowFromTray();
+    }
+
+    void HideToTray()
+    {
+        HideSidebar();
+        Hide();
+        // A downloaded update installs while the window is out of the way.
+        if (updates.UpdateReady) { Dispatcher.InvokeAsync(() => ApplyUpdate(hidden: true), DispatcherPriority.ApplicationIdle); return; }
+        if (!data.Settings.TrayHintShown)
+        {
+            data.Settings.TrayHintShown = true;
+            Save();
+            tray?.ShowHint("Launcher is still running",
+                hotkeyRegistered ? $"Press {HotkeyText} or click the tray icon to open it." : "Click the tray icon to open it.");
+        }
+    }
+
+    public string HotkeyText => Hotkey.Format(data.Settings.HotkeyModifiers, data.Settings.HotkeyKey);
+
+    void RegisterCurrentHotkey()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        if (hotkeyRegistered) UnregisterHotKey(hwnd, HotkeyId);
+        hotkeyRegistered = false;
+        if (!data.Settings.HotkeyEnabled) { tray?.SetTooltip("Launcher"); return; }
+        hotkeyRegistered = RegisterHotKey(hwnd, HotkeyId, data.Settings.HotkeyModifiers | Hotkey.NoRepeat, data.Settings.HotkeyKey);
+        tray?.SetTooltip(hotkeyRegistered ? $"Launcher ({HotkeyText})" : "Launcher");
+    }
+
+    /// <summary>Lets you record a different global hotkey.</summary>
+    public void ChangeHotkey()
+    {
+        ShowFromTray();
+        var hwnd = new WindowInteropHelper(this).Handle;
+        // Release the current one so it can be pressed in the dialog.
+        if (hotkeyRegistered) { UnregisterHotKey(hwnd, HotkeyId); hotkeyRegistered = false; }
+
+        var oldMods = data.Settings.HotkeyModifiers;
+        var oldKey = data.Settings.HotkeyKey;
+        var dlg = new HotkeyDialog(oldMods, oldKey) { Owner = this };
+        if (dlg.ShowDialog() == true)
+        {
+            data.Settings.HotkeyModifiers = dlg.Modifiers;
+            data.Settings.HotkeyKey = dlg.VirtualKey;
+            data.Settings.HotkeyEnabled = true;
+        }
+        RegisterCurrentHotkey();
+
+        if (!hotkeyRegistered && (oldMods != data.Settings.HotkeyModifiers || oldKey != data.Settings.HotkeyKey))
+        {
+            var taken = HotkeyText;
+            data.Settings.HotkeyModifiers = oldMods;
+            data.Settings.HotkeyKey = oldKey;
+            RegisterCurrentHotkey();
+            ShowToast($"{taken} is already used by another program, so the hotkey wasn't changed.");
+        }
+        else if (hotkeyRegistered) ShowToast($"Hotkey: {HotkeyText}");
+        Save();
+    }
+
+    public IEnumerable<AppEntry> FavoriteEntries() =>
+        apps.Where(a => a.IsFavorite).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase);
+
+    public void LaunchEntry(AppEntry entry) => Launch(entry);
+
+    /// <summary>Really quits (the close button only hides to the tray).</summary>
+    public void ExitApp()
+    {
+        exiting = true;
+        updates.ApplyAfterExit(); // installs a downloaded update once we've quit
+        CloseDisplayWindow();
+        Close();
+        System.Windows.Application.Current.Shutdown();
+    }
+
+    // ---------------------------------------------------------------- Settings page
+
+    bool loadingSettings;
+
+    public bool StartHiddenAtLogin => data.Settings.StartHidden;
+
+    /// <summary>Starts without showing the window (used when Windows starts the Launcher).</summary>
+    public void StartInTray() => new WindowInteropHelper(this).EnsureHandle();
+
+    void LoadSettingsPage()
+    {
+        loadingSettings = true;
+        var s = data.Settings;
+
+        var startup = StartupManager.IsEnabled;
+        StartupSwitch.IsChecked = startup;
+        StartupDesc.Text = startup && !StartupManager.PointsAtThisCopy
+            ? $"Windows starts {StartupManager.RegisteredPath}. Turn this off and on again to use this copy instead."
+            : "Open the Launcher automatically when you sign in.";
+        StartHiddenSwitch.IsChecked = s.StartHidden;
+        StartHiddenSwitch.IsEnabled = startup;
+        CloseToTraySwitch.IsChecked = s.CloseToTray;
+        HideAfterLaunchSwitch.IsChecked = s.HideAfterLaunch;
+        AutoHideSwitch.IsChecked = !sidebarPinned;
+        LockSwitch.IsChecked = s.LockLayout;
+        DisplaySwitch.IsChecked = s.DisplayEnabled;
+        FillDisplayChoices();
+
+        HotkeySwitch.IsChecked = s.HotkeyEnabled;
+        HotkeyLabel.Text = HotkeyText;
+        HotkeyDesc.Text = !s.HotkeyEnabled ? "The hotkey is off."
+            : hotkeyRegistered ? "Press these keys together from any app."
+            : "Another program is already using these keys. Choose different ones.";
+
+        (s.Theme switch { "Midnight" => ThemeMidnight, "Light" => ThemeLight, "Glass" => ThemeGlass, _ => ThemeDark }).IsChecked = true;
+        foreach (var swatch in AccentSwatches.Children.OfType<RadioButton>())
+            swatch.IsChecked = string.Equals(swatch.Tag as string, s.Accent, StringComparison.OrdinalIgnoreCase);
+        AccentHexBox.Text = s.Accent;
+
+        DataPathText.Text = Storage.Folder;
+        VersionText.Text = $"Launcher {updates.Version}  ·  .NET {Environment.Version.ToString(2)}";
+        ShowUpdateStatus();
+        loadingSettings = false;
+    }
+
+    // ---------------------------------------------------------------- Updates
+
+    readonly UpdateService updates = new();
+    readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromHours(3) };
+    bool updateAnnounced;
+
+    void InitUpdates()
+    {
+        updates.Changed += () =>
+        {
+            ShowUpdateStatus();
+            if (!updates.UpdateReady || updateAnnounced) return;
+            updateAnnounced = true;
+
+            // Nobody's looking: install straight away and come back hidden in the tray.
+            if (!IsVisible) { ApplyUpdate(hidden: true); return; }
+            ShowToast($"Launcher {updates.ReadyVersion} is ready.", "Restart now", () => ApplyUpdate(hidden: false));
+        };
+        if (!updates.IsInstalled) return;
+
+        updateTimer.Tick += (_, _) => _ = updates.CheckAsync(manual: false);
+        updateTimer.Start();
+        // First check shortly after start-up, once everything has settled.
+        var first = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+        first.Tick += (_, _) => { first.Stop(); _ = updates.CheckAsync(manual: false); };
+        first.Start();
+    }
+
+    void ShowUpdateStatus()
+    {
+        UpdateStatusText.Text = updates.Status;
+        CheckUpdatesButton.IsEnabled = updates.IsInstalled && !updates.Busy && !updates.UpdateReady;
+        RestartUpdateButton.Visibility = updates.UpdateReady ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void CheckUpdates_Click(object sender, RoutedEventArgs e) => _ = updates.CheckAsync(manual: true);
+
+    void RestartUpdate_Click(object sender, RoutedEventArgs e) => ApplyUpdate(hidden: false);
+
+    /// <summary>Saves everything, then lets Velopack swap in the new version and restart.</summary>
+    void ApplyUpdate(bool hidden)
+    {
+        if (!updates.UpdateReady) return;
+        Save();
+        CloseDisplayWindow();
+        tray?.Dispose();
+        tray = null;
+        updates.ApplyAndRestart(hidden);
+    }
+
+    void SettingSwitch_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        var on = box.IsChecked == true;
+        var s = data.Settings;
+
+        if (box == StartupSwitch)
+        {
+            try
+            {
+                if (on) StartupManager.Enable(); else StartupManager.Disable();
+                ShowToast(on ? "The Launcher will start with Windows." : "The Launcher won't start with Windows.");
+            }
+            catch (Exception ex) { ShowToast("Couldn't change start-up: " + ex.Message); }
+        }
+        else if (box == StartHiddenSwitch) s.StartHidden = on;
+        else if (box == CloseToTraySwitch) s.CloseToTray = on;
+        else if (box == HideAfterLaunchSwitch) s.HideAfterLaunch = on;
+        else if (box == AutoHideSwitch) ApplySidebarPinned(!on);
+        else if (box == HotkeySwitch) { s.HotkeyEnabled = on; RegisterCurrentHotkey(); }
+        else if (box == LockSwitch) { if (on != s.LockLayout) ToggleLock(); }
+        else if (box == DisplaySwitch) { s.DisplayEnabled = on; ApplyDisplaySetting(); }
+
+        Save();
+        LoadSettingsPage();
+    }
+
+    void FillDisplayChoices()
+    {
+        ScreenPills.Children.Clear();
+        var screens = Screens();
+        var chosen = DisplayScreen();
+        for (int i = 0; i < screens.Length; i++)
+        {
+            var sc = screens[i];
+            var pill = new RadioButton
+            {
+                Style = (Style)FindResource("Pill"), GroupName = "DisplayScreen", Margin = new Thickness(0, 0, 6, 6),
+                Content = $"Screen {i + 1}{(sc.Primary ? " (main)" : "")} · {sc.Bounds.Width}×{sc.Bounds.Height}",
+                IsChecked = sc.DeviceName == chosen?.DeviceName
+            };
+            var device = sc.DeviceName;
+            pill.Checked += (_, _) =>
+            {
+                if (loadingSettings) return;
+                data.Settings.DisplayScreen = device;
+                Save();
+                if (display != null) OpenDisplay();
+            };
+            ScreenPills.Children.Add(new Border { Style = (Style)FindResource("PillGroup"), Margin = new Thickness(0, 0, 6, 6), Child = pill });
+        }
+
+        DisplayPagePills.Children.Clear();
+        foreach (var page in data.Pages)
+        {
+            var id = page.Id;
+            var pill = new RadioButton
+            {
+                Style = (Style)FindResource("Pill"), GroupName = "DisplayPage", Content = page.Name,
+                IsChecked = PageOrHome(data.Settings.DisplayPage) == id
+            };
+            pill.Checked += (_, _) =>
+            {
+                if (loadingSettings) return;
+                data.Settings.DisplayPage = id;
+                Save();
+                RebuildBoards();
+            };
+            DisplayPagePills.Children.Add(new Border { Style = (Style)FindResource("PillGroup"), Margin = new Thickness(0, 0, 6, 6), Child = pill });
+        }
+    }
+
+    void ChangeHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        ChangeHotkey();
+        LoadSettingsPage();
+    }
+
+    void Theme_Checked(object sender, RoutedEventArgs e)
+    {
+        if (loadingSettings || sender is not RadioButton { Tag: string theme }) return;
+        var leavingGlass = data.Settings.Theme == "Glass";
+        data.Settings.Theme = theme;
+
+        // Glass comes with its warm orange accent; going back restores the accent used before.
+        if (theme == "Glass" && !leavingGlass)
+        {
+            data.Settings.AccentBeforeGlass = data.Settings.Accent;
+            data.Settings.Accent = ThemeManager.GlassAccent;
+        }
+        else if (leavingGlass && theme != "Glass" && data.Settings.AccentBeforeGlass is { Length: > 0 } previous
+                 && data.Settings.Accent == ThemeManager.GlassAccent)
+            data.Settings.Accent = previous;
+
+        ThemeManager.Apply(theme, data.Settings.Accent);
+        Save();
+        LoadSettingsPage();
+    }
+
+    void Accent_Checked(object sender, RoutedEventArgs e)
+    {
+        if (loadingSettings || sender is not RadioButton { Tag: string hex }) return;
+        SetAccent(hex);
+    }
+
+    void AccentHexBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        ApplyCustomAccent();
+        e.Handled = true;
+    }
+
+    void AccentHexBox_LostFocus(object sender, RoutedEventArgs e) => ApplyCustomAccent();
+
+    void ApplyCustomAccent()
+    {
+        if (loadingSettings) return;
+        var text = AccentHexBox.Text.Trim();
+        if (string.Equals(text, data.Settings.Accent, StringComparison.OrdinalIgnoreCase)) return;
+        if (!ThemeManager.TryParse(text, out var color))
+        {
+            ShowToast("Type a color like #22C55E.");
+            AccentHexBox.Text = data.Settings.Accent;
+            return;
+        }
+        SetAccent($"#{color.R:X2}{color.G:X2}{color.B:X2}");
+    }
+
+    void SetAccent(string hex)
+    {
+        data.Settings.Accent = hex;
+        ThemeManager.Apply(data.Settings.Theme, hex);
+        Save();
+        LoadSettingsPage();
+    }
+
+    void OpenDataFolder_Click(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(Storage.Folder);
+        Process.Start(new ProcessStartInfo(Storage.Folder) { UseShellExecute = true })?.Dispose();
+    }
+
+    void ClearHistory_Click(object sender, RoutedEventArgs e)
+    {
+        var saved = apps.Select(a => (a, a.LaunchCount, a.LastLaunched)).ToList();
+        foreach (var a in apps) { a.LaunchCount = 0; a.LastLaunched = null; }
+        Save();
+        Refresh();
+        ShowToast("Launch history cleared.", "Undo", () =>
+        {
+            foreach (var (a, count, last) in saved) { a.LaunchCount = count; a.LastLaunched = last; }
+            Save();
+            Refresh();
+        });
+    }
+
+    // ---------------------------------------------------------------- Window chrome
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    void Window_SourceInitialized(object? sender, EventArgs e)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+
+        // Rounded corners on Windows 11 (ignored on Windows 10).
+        int round = 2; // DWMWCP_ROUND
+        DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
+
+        // Global hotkey (Alt+Shift+Space unless changed) shows or hides the Launcher from anywhere.
+        HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
+        RegisterCurrentHotkey();
+        if (!hotkeyRegistered && data.Settings.HotkeyEnabled)
+            Dispatcher.InvokeAsync(() => ShowToast(
+                $"{HotkeyText} is already used by another program. Right-click the tray icon and choose Change hotkey."),
+                DispatcherPriority.ApplicationIdle);
+    }
+
+    void Window_StateChanged(object? sender, EventArgs e)
+    {
+        var max = WindowState == WindowState.Maximized;
+        MaxButton.Content = max ? "" : "";
+        RootBorder.Margin = new Thickness(0);
+        RootBorder.BorderThickness = max ? new Thickness(0) : new Thickness(1);
+    }
+
+    void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    void Maximize_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    void Close_Click(object sender, RoutedEventArgs e)
+    {
+        if (data.Settings.CloseToTray) HideToTray();
+        else ExitApp();
+    }
+
+    void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+        if (bounds.Width > 0 && bounds.Height > 0)
+        {
+            data.Settings.Width = bounds.Width;
+            data.Settings.Height = bounds.Height;
+        }
+        Save();
+
+        // Alt+F4 and the taskbar's Close button hide to the tray too; Exit in the tray menu really quits.
+        if (!exiting)
+        {
+            e.Cancel = true;
+            Dispatcher.InvokeAsync(() => { if (data.Settings.CloseToTray) HideToTray(); else ExitApp(); });
+            return;
+        }
+
+        if (hotkeyRegistered) UnregisterHotKey(new WindowInteropHelper(this).Handle, HotkeyId);
+        tray?.Dispose();
+        tray = null;
+    }
+}

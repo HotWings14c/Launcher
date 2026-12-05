@@ -1,0 +1,95 @@
+<Window x:Class="Launcher.EditAppWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit program" Width="500" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Foreground="{DynamicResource TextBrush}" FontFamily="{StaticResource UiFont}" FontSize="13">
+
+    <Border Margin="16" Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}"
+            BorderThickness="1" CornerRadius="14">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity="0.55" />
+        </Border.Effect>
+
+        <StackPanel Margin="24,18,24,22">
+            <!-- Header (drag to move) -->
+            <Grid Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Border Width="44" Height="44" CornerRadius="10" Background="{DynamicResource SurfaceBrush}">
+                    <Grid>
+                        <Image x:Name="IconPreview" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock x:Name="IconFallback" Text="&#xE7C3;" FontFamily="{StaticResource IconFont}" FontSize="18"
+                                   Foreground="{DynamicResource AccentHoverBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="HeaderTitle" Text="Edit program" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock x:Name="HeaderSub" Foreground="{DynamicResource SubTextBrush}" FontSize="12" Margin="0,2,0,0"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE8BB;" FontSize="11"
+                        VerticalAlignment="Top" IsCancel="True" Click="Cancel_Click" />
+            </Grid>
+
+            <TextBlock Style="{StaticResource FieldLabel}" Text="Name" Margin="0,22,0,6" />
+            <TextBox x:Name="NameBox" Tag="Display name" />
+
+            <TextBlock Style="{StaticResource FieldLabel}" Text="Location" />
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Browse…" Padding="12,8"
+                        Margin="8,0,0,0" Click="Browse_Click" />
+                <TextBox x:Name="PathBox" Tag="Program, shortcut, folder or web address" LostFocus="PathBox_LostFocus" />
+            </DockPanel>
+
+            <TextBlock Style="{StaticResource FieldLabel}" Text="Launch options (optional)" />
+            <TextBox x:Name="ArgsBox" Tag="Command-line options, e.g. --fullscreen" />
+
+            <TextBlock Style="{StaticResource FieldLabel}" Text="Start in (optional)" />
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Browse…" Padding="12,8"
+                        Margin="8,0,0,0" Click="BrowseFolder_Click" />
+                <TextBox x:Name="WorkDirBox" Tag="Folder the program starts in" />
+            </DockPanel>
+
+            <TextBlock Style="{StaticResource FieldLabel}" Text="Category" />
+            <TextBox x:Name="CategoryBox" Tag="None — type a new one or pick below" />
+            <ItemsControl x:Name="CategoryChips" Margin="0,8,0,0">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Style="{StaticResource ChipButton}" Content="{Binding}" Click="Chip_Click" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Style="{StaticResource FieldLabel}" Text="Tile picture" />
+            <StackPanel Orientation="Horizontal">
+                <Button Style="{StaticResource GhostButton}" Content="Choose picture…" Padding="12,8" Click="ChooseIcon_Click" />
+                <Button x:Name="ResetIconButton" Style="{StaticResource GhostButton}" Content="Use program icon" Padding="12,8"
+                        Margin="8,0,0,0" Click="ResetIcon_Click" />
+            </StackPanel>
+
+            <TextBlock Style="{StaticResource FieldLabel}" Text="Tile color" />
+            <WrapPanel x:Name="TileColors" />
+
+            <CheckBox x:Name="AdminSwitch" Style="{StaticResource Switch}" Content="Always run as administrator" Margin="0,12,0,0" />
+
+            <TextBlock x:Name="ErrorText" Foreground="{DynamicResource DangerBrush}" Margin="0,14,0,0"
+                       TextWrapping="Wrap" Visibility="Collapsed" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+                <Button Style="{StaticResource GhostButton}" Content="Cancel" Click="Cancel_Click" />
+                <Button Style="{StaticResource AccentButton}" Content="Save" Margin="10,0,0,0" IsDefault="True" Click="Save_Click" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

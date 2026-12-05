@@ -1,0 +1,692 @@
+using System.Collections.ObjectModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+
+namespace Launcher;
+
+/// <summary>What the dashboard asks the app to do. The main window implements it.</summary>
+public interface IDashboardHost
+{
+    bool LayoutLocked { get; }
+    IReadOnlyList<PageInfo> Pages { get; }
+    MediaService Media { get; }
+    AppEntry? FindApp(string id);
+
+    void Launch(AppEntry app, bool admin = false);
+    void ToggleFavorite(AppEntry app);
+    void EditApp(AppEntry app);
+    void OpenLocation(AppEntry app);
+    void RemoveApp(AppEntry app);
+
+    void OpenGroup(GroupIsland island);
+    void OpenAll(GroupIsland island);
+    void EditGroup(GroupIsland island);
+    void DeleteGroup(GroupIsland island);
+    void MoveToGroup(AppEntry app, string group);
+    void AddFiles(string[] files, string group);
+
+    void NewGroup(string pageId);
+    void AddProgram();
+    void AddWebsite(string group);
+    void AddWidget(string type, string pageId);
+    void RemoveWidget(WidgetCard widget);
+    void WidgetAction(WidgetCard widget, string action);
+
+    void SetCardColor(DashboardCard card, string hex);
+    void MoveCardToPage(DashboardCard card, string pageId);
+    void NewPageWithCard(DashboardCard card);
+    void ToggleLock();
+
+    /// <summary>A card was moved or resized; save and refresh any other screen showing it.</summary>
+    void CardLayoutChanged(DashboardCard card);
+    /// <summary>Lets the main window react when a carried card hovers or lands on a page tab.</summary>
+    void CardMoving(DashboardCard card, Point screenPoint);
+    bool CardDropped(DashboardCard card, Point screenPoint);
+    void Save();
+    void CloseDisplay();
+}
+
+public partial class DashboardSurface : UserControl
+{
+    public const double MinZoom = 0.4, MaxZoom = 2.0;
+    const double CardGap = 16;
+
+    double zoom = 1;
+
+    public DashboardSurface()
+    {
+        InitializeComponent();
+        CardsHost.ItemsSource = Cards;
+    }
+
+    public IDashboardHost? Host { get; set; }
+    public ObservableCollection<DashboardCard> Cards { get; } = new();
+    public string PageId { get; set; } = "home";
+    /// <summary>True on the second-screen display.</summary>
+    public bool IsDisplay { get; set; }
+
+    public event Action<double>? ZoomChanged;
+
+    double Cell => Application.Current.Resources["MiniCell"] is double d ? d : 94;
+
+    // ================================================================= Cards
+
+    public void SetCards(IEnumerable<DashboardCard> cards)
+    {
+        Cards.Clear();
+        foreach (var c in cards)
+        {
+            c.Recompute(Cell);
+            Cards.Add(c);
+        }
+        PlaceNewCards();
+        UpdateCanvasSize();
+    }
+
+    public void RecomputeAll()
+    {
+        foreach (var c in Cards) c.Recompute(Cell);
+        UpdateCanvasSize();
+    }
+
+    double ViewWidth()
+    {
+        var w = (Scroller.ViewportWidth > 0 ? Scroller.ViewportWidth : Scroller.ActualWidth - 42) / zoom - 12;
+        return w > 200 ? w : 1000;
+    }
+
+    /// <summary>Puts cards that have no position yet into the first free spot, reading left to right.</summary>
+    void PlaceNewCards()
+    {
+        var placed = Cards.Where(c => c.X >= 0 && c.Y >= 0).Select(Bounds).ToList();
+        foreach (var card in Cards.Where(c => c.X < 0 || c.Y < 0))
+        {
+            (card.X, card.Y) = FindSpot(card.PixelWidth, card.PixelHeight, placed, ViewWidth());
+            placed.Add(Bounds(card));
+        }
+    }
+
+    static Rect Bounds(DashboardCard c) => new(c.X, c.Y, c.PixelWidth, c.PixelHeight);
+
+    static (double, double) FindSpot(double w, double h, List<Rect> placed, double width)
+    {
+        const double step = 16;
+        for (double y = 0; y < 50000; y += step)
+            for (double x = 0; x == 0 || x + w <= width; x += step)
+                if (placed.All(p => x >= p.Right + CardGap || x + w + CardGap <= p.X || y >= p.Bottom + CardGap || y + h + CardGap <= p.Y))
+                    return (x, y);
+        return (0, placed.Count == 0 ? 0 : placed.Max(p => p.Bottom) + CardGap);
+    }
+
+    /// <summary>The canvas fits every card plus open space to the right and below, so you can pan into it.</summary>
+    void UpdateCanvasSize()
+    {
+        var width = ViewWidth();
+        if (Cards.Count == 0) { CardsHost.Width = width; CardsHost.Height = 200; }
+        else
+        {
+            CardsHost.Width = Math.Max(width, Cards.Max(c => c.X + c.PixelWidth) + Math.Max(300, width * 0.6));
+            CardsHost.Height = Cards.Max(c => c.Y + c.PixelHeight) + 240;
+        }
+    }
+
+    void Scroller_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateCanvasSize();
+
+    // ================================================================= Zoom
+
+    public double Zoom
+    {
+        get => zoom;
+        set => SetZoom(value, null);
+    }
+
+    /// <summary>Zooms, keeping the point under the mouse (or the middle of the view) where it is.</summary>
+    void SetZoom(double value, Point? anchor)
+    {
+        value = Math.Round(Math.Clamp(value, MinZoom, MaxZoom), 2);
+        if (Math.Abs(value - zoom) < 0.001) return;
+        var p = anchor ?? new Point(Scroller.ViewportWidth / 2, Scroller.ViewportHeight / 2);
+        double cx = (Scroller.HorizontalOffset + p.X) / zoom, cy = (Scroller.VerticalOffset + p.Y) / zoom;
+
+        zoom = value;
+        ZoomTransform.ScaleX = ZoomTransform.ScaleY = value;
+        UpdateCanvasSize();
+        Scroller.UpdateLayout();
+        Scroller.ScrollToHorizontalOffset(cx * zoom - p.X);
+        Scroller.ScrollToVerticalOffset(cy * zoom - p.Y);
+        ZoomChanged?.Invoke(zoom);
+    }
+
+    void Scroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            SetZoom(zoom * (e.Delta > 0 ? 1.1 : 1 / 1.1), e.GetPosition(Scroller));
+            e.Handled = true;
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Shift)
+        {
+            Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset - e.Delta);
+            e.Handled = true;
+        }
+    }
+
+    // ================================================================= Helpers
+
+    static T? Context<T>(object sender) where T : class => (sender as FrameworkElement)?.DataContext as T;
+
+    static DependencyObject? ParentOf(DependencyObject d) =>
+        d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+
+    static bool IsInside<T>(object? source) where T : DependencyObject
+    {
+        for (var d = source as DependencyObject; d != null; d = ParentOf(d))
+            if (d is T) return true;
+        return false;
+    }
+
+    /// <summary>The card a control inside a widget belongs to.</summary>
+    static T? CardOf<T>(object sender) where T : DashboardCard
+    {
+        for (var d = sender as DependencyObject; d != null; d = ParentOf(d))
+            if (d is FrameworkElement { DataContext: T card }) return card;
+        return null;
+    }
+
+    bool Locked => Host?.LayoutLocked == true;
+
+    // ================================================================= Program tiles
+
+    static AppEntry? EntryOf(object sender) => Context<AppEntry>(sender);
+
+    void Tile_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.Launch(a); }
+    void Open_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.Launch(a); }
+    void RunAdmin_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.Launch(a, true); }
+    void Favorite_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.ToggleFavorite(a); }
+    void Edit_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.EditApp(a); }
+    void Location_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.OpenLocation(a); }
+    void Remove_Click(object sender, RoutedEventArgs e) { if (EntryOf(sender) is { } a) Host?.RemoveApp(a); }
+
+    // ================================================================= Islands
+
+    void Island_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2 && Context<GroupIsland>(sender) is { } island)
+        {
+            Host?.OpenGroup(island);
+            e.Handled = true;
+        }
+    }
+
+    void IslandOpen_Click(object sender, RoutedEventArgs e) { if (Context<GroupIsland>(sender) is { } i) Host?.OpenGroup(i); }
+    void IslandOpenAll_Click(object sender, RoutedEventArgs e) { if (Context<GroupIsland>(sender) is { } i) Host?.OpenAll(i); }
+    void MoreTile_Click(object sender, RoutedEventArgs e) { if (Context<MoreTile>(sender) is { } m) Host?.OpenGroup(m.Island); }
+
+    // ================================================================= Widgets
+
+    async void MediaPrev_Click(object sender, RoutedEventArgs e) { if (Host != null) await Host.Media.PreviousAsync(); }
+    async void MediaPlay_Click(object sender, RoutedEventArgs e) { if (Host != null) await Host.Media.PlayPauseAsync(); }
+    async void MediaNext_Click(object sender, RoutedEventArgs e) { if (Host != null) await Host.Media.NextAsync(); }
+
+    void Notes_LostFocus(object sender, RoutedEventArgs e) => Host?.Save();
+
+    void TodoAdd_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not TextBox box || CardOf<TodoWidget>(box) is not { } todo) return;
+        var text = box.Text.Trim();
+        if (text.Length > 0)
+        {
+            todo.Add(text);
+            box.Clear();
+            Host?.Save();
+        }
+        e.Handled = true;
+    }
+
+    void TodoCheck_Click(object sender, RoutedEventArgs e)
+    {
+        CardOf<TodoWidget>(sender)?.Changed();
+        Host?.Save();
+    }
+
+    void TodoRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (Context<TodoItem>(sender) is { } item && CardOf<TodoWidget>(sender) is { } todo)
+        {
+            todo.Remove(item);
+            Host?.Save();
+        }
+    }
+
+    void MixerMute_Click(object sender, RoutedEventArgs e)
+    {
+        if (Context<MixerRow>(sender) is { } row) row.Muted = !row.Muted;
+    }
+
+    // ================================================================= Right-click menus (built when they open)
+
+    static MenuItem Item(string header, string glyph, Action click, bool bold = false, bool danger = false)
+    {
+        var item = new MenuItem { Header = header, Tag = glyph };
+        if (bold) item.FontWeight = FontWeights.SemiBold;
+        if (danger) item.SetResourceReference(ForegroundProperty, "DangerBrush");
+        item.Click += (_, _) => click();
+        return item;
+    }
+
+    static MenuItem SubMenu(string header, string glyph) => new() { Header = header, Tag = glyph };
+
+    static Separator Separator() => new() { Style = (Style)Application.Current.FindResource("MenuSeparator") };
+
+    void AddWidgetItems(ItemsControl menu)
+    {
+        var widgets = SubMenu("Add widget", "");
+        foreach (var (type, name, glyph) in new[]
+        {
+            ("clock", "Clock", ""), ("weather", "Weather", ""), ("media", "Media controls", ""),
+            ("hardware", "Hardware monitor", ""), ("network", "Network speed", ""), ("disk", "Disk space", ""),
+            ("mixer", "Volume mixer", ""), ("notes", "Notes", ""), ("todo", "To-do list", "")
+        })
+            widgets.Items.Add(Item(name, glyph, () => Host?.AddWidget(type, PageId)));
+        menu.Items.Add(widgets);
+    }
+
+    void AddColorItems(ItemsControl menu, DashboardCard card)
+    {
+        var colors = SubMenu("Color", "");
+        colors.Items.Add(Item("Default", "", () => Host?.SetCardColor(card, "")));
+        foreach (var (name, hex) in ThemeManager.Accents)
+        {
+            var swatch = new System.Windows.Shapes.Ellipse
+            {
+                Width = 12, Height = 12, Margin = new Thickness(0, 0, 8, 0),
+                Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex))
+            };
+            var header = new StackPanel { Orientation = Orientation.Horizontal };
+            header.Children.Add(swatch);
+            header.Children.Add(new TextBlock { Text = name });
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => Host?.SetCardColor(card, hex);
+            colors.Items.Add(item);
+        }
+        menu.Items.Add(colors);
+    }
+
+    void AddPageItems(ItemsControl menu, DashboardCard card)
+    {
+        if (Host == null) return;
+        var pages = SubMenu("Move to page", "");
+        foreach (var page in Host.Pages.Where(p => p.Id != card.Layout.Page))
+            pages.Items.Add(Item(page.Name, "", () => Host.MoveCardToPage(card, page.Id)));
+        pages.Items.Add(Item("New page…", "", () => Host.NewPageWithCard(card)));
+        menu.Items.Add(pages);
+    }
+
+    void AddLayoutItems(ItemsControl menu)
+    {
+        menu.Items.Add(Item(Locked ? "Unlock layout" : "Lock layout", Locked ? "" : "", () => Host?.ToggleLock()));
+        if (Math.Abs(zoom - 1) > 0.01) menu.Items.Add(Item("Reset zoom (100%)", "", () => Zoom = 1));
+    }
+
+    void Card_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not FrameworkElement { ContextMenu: ContextMenu menu } el || el.DataContext is not DashboardCard card) return;
+        // Program tiles inside an island have their own menu.
+        for (var d = e.OriginalSource as DependencyObject; d != null && d != el; d = ParentOf(d))
+            if (d is FrameworkElement { DataContext: AppEntry or TodoItem or MixerRow }) return;
+
+        menu.Items.Clear();
+        switch (card)
+        {
+            case GroupIsland { IsUngrouped: true } island:
+                menu.Items.Add(Item("Show as a list", "", () => Host?.OpenGroup(island), bold: true));
+                menu.Items.Add(Item("Add program…", "", () => Host?.AddProgram()));
+                menu.Items.Add(Item("Add website…", "", () => Host?.AddWebsite("")));
+                break;
+            case GroupIsland island:
+                menu.Items.Add(Item("Open group", "", () => Host?.OpenGroup(island), bold: true));
+                menu.Items.Add(Item("Open all programs", "", () => Host?.OpenAll(island)));
+                menu.Items.Add(Item("Edit group…", "", () => Host?.EditGroup(island)));
+                menu.Items.Add(Item("Add website here…", "", () => Host?.AddWebsite(island.Name)));
+                break;
+            case ClockWidget clock:
+                menu.Items.Add(Item(clock.SecondsMenuText, "", () => Host?.WidgetAction(clock, "seconds")));
+                menu.Items.Add(Item(clock.HourMenuText, "", () => Host?.WidgetAction(clock, "24h")));
+                break;
+            case WeatherWidget weather:
+                menu.Items.Add(Item("Change location…", "", () => Host?.WidgetAction(weather, "location"), bold: true));
+                menu.Items.Add(Item(weather.UnitMenuText, "", () => Host?.WidgetAction(weather, "units")));
+                menu.Items.Add(Item("Refresh", "", () => Host?.WidgetAction(weather, "refresh")));
+                break;
+            case TodoWidget todo:
+                menu.Items.Add(Item("Clear completed", "", () => Host?.WidgetAction(todo, "clear")));
+                break;
+            case DiskWidget disk:
+                menu.Items.Add(Item("Refresh", "", () => Host?.WidgetAction(disk, "refresh")));
+                break;
+            case MixerWidget mixer:
+                menu.Items.Add(Item("Windows sound settings", "", () => Host?.WidgetAction(mixer, "settings")));
+                break;
+        }
+        if (menu.Items.Count > 0) menu.Items.Add(Separator());
+
+        if (card is WidgetCard) AddColorItems(menu, card);
+        AddPageItems(menu, card);
+        AddLayoutItems(menu);
+
+        if (card is GroupIsland { IsGroup: true } g)
+        {
+            menu.Items.Add(Separator());
+            menu.Items.Add(Item("Delete group", "", () => Host?.DeleteGroup(g), danger: true));
+        }
+        else if (card is WidgetCard w)
+        {
+            menu.Items.Add(Separator());
+            menu.Items.Add(Item("Remove widget", "", () => Host?.RemoveWidget(w), danger: true));
+        }
+    }
+
+    void Blank_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (Scroller.ContextMenu is not ContextMenu menu) return;
+        if (!IsBlank(e.OriginalSource)) { e.Handled = !HasOwnMenu(e.OriginalSource); return; }
+
+        menu.Items.Clear();
+        menu.Items.Add(Item("New group…", "", () => Host?.NewGroup(PageId)));
+        menu.Items.Add(Item("Add program…", "", () => Host?.AddProgram()));
+        menu.Items.Add(Item("Add website…", "", () => Host?.AddWebsite("")));
+        AddWidgetItems(menu);
+        menu.Items.Add(Separator());
+        AddLayoutItems(menu);
+        if (IsDisplay)
+        {
+            menu.Items.Add(Separator());
+            menu.Items.Add(Item("Close display mode", "", () => Host?.CloseDisplay()));
+        }
+    }
+
+    // Right-clicking a card or tile should show its own menu, never the background one.
+    bool HasOwnMenu(object? source)
+    {
+        for (var d = source as DependencyObject; d != null && d != Scroller; d = ParentOf(d))
+            if (d is FrameworkElement { ContextMenu: not null } fe && fe != Scroller) return true;
+        return false;
+    }
+
+    // ================================================================= Moving cards (with alignment guides)
+
+    Point dragStart;
+    object? dragCandidate;
+    DashboardCard? moving;
+    FrameworkElement? moveHandle;
+    Point grabOffset;
+
+    bool MovedFarEnough(MouseEventArgs e)
+    {
+        var p = e.GetPosition(this);
+        return Math.Abs(p.X - dragStart.X) > SystemParameters.MinimumHorizontalDragDistance * 2
+            || Math.Abs(p.Y - dragStart.Y) > SystemParameters.MinimumVerticalDragDistance * 2;
+    }
+
+    static T? AncestorOf<T>(object? source) where T : DependencyObject
+    {
+        for (var d = source as DependencyObject; d != null; d = ParentOf(d))
+            if (d is T t) return t;
+        return null;
+    }
+
+    void Card_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+#if DEBUG
+        System.Diagnostics.Debug.WriteLine($"[Card] down on {e.OriginalSource?.GetType().Name}, focus={Keyboard.FocusedElement?.GetType().Name}");
+#endif
+        // A click in a widget's text box puts the cursor there, even if the search box had focus.
+        if (AncestorOf<TextBoxBase>(e.OriginalSource) is { IsKeyboardFocusWithin: false } box)
+            Dispatcher.BeginInvoke(() =>
+            {
+                box.Focus();
+#if DEBUG
+                System.Diagnostics.Debug.WriteLine($"[Card] focus now {Keyboard.FocusedElement?.GetType().Name}");
+#endif
+            }, System.Windows.Threading.DispatcherPriority.Input);
+
+        // Controls inside a card (buttons, text boxes, sliders, the resize grip) keep working normally.
+        if (e.ClickCount > 1 || Locked || IsInside<Thumb>(e.OriginalSource) || IsInside<ButtonBase>(e.OriginalSource) ||
+            IsInside<TextBoxBase>(e.OriginalSource) || IsInside<Slider>(e.OriginalSource))
+        {
+            dragCandidate = null;
+            return;
+        }
+        dragStart = e.GetPosition(this);
+        dragCandidate = Context<DashboardCard>(sender);
+    }
+
+    void Card_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (moving != null)
+        {
+            if (sender == moveHandle) { FollowMouse(e); e.Handled = true; }
+            return;
+        }
+        if (dragCandidate is not DashboardCard card || e.LeftButton != MouseButtonState.Pressed || !MovedFarEnough(e)) return;
+
+        dragCandidate = null;
+        moving = card;
+        moveHandle = (FrameworkElement)sender;
+        var p = e.GetPosition(CardsHost);
+        grabOffset = new Point(p.X - card.X, p.Y - card.Y);
+        card.Z = 100000;
+        card.IsLifted = true;
+        moveHandle.CaptureMouse();
+        FollowMouse(e);
+    }
+
+    void FollowMouse(MouseEventArgs e)
+    {
+        if (moving == null) return;
+        var p = e.GetPosition(CardsHost);
+        double x = Math.Max(0, p.X - grabOffset.X), y = Math.Max(0, p.Y - grabOffset.Y);
+
+        if (Keyboard.Modifiers != ModifierKeys.Alt) (x, y) = Snap(moving, x, y); // hold Alt to place freely
+
+        moving.X = x;
+        moving.Y = y;
+        UpdateCanvasSize();
+
+        // Scroll when carrying a card near an edge.
+        var inView = e.GetPosition(Scroller);
+        if (inView.Y > Scroller.ActualHeight - 30) Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + 12);
+        else if (inView.Y < 30) Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset - 12);
+        if (inView.X > Scroller.ActualWidth - 30) Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset + 12);
+        else if (inView.X < 30) Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset - 12);
+
+        Host?.CardMoving(moving, PointToScreen(e.GetPosition(this)));
+    }
+
+    /// <summary>Nudges the card so its edges or centre line up with nearby cards (or sit a neat gap apart).</summary>
+    (double, double) Snap(DashboardCard card, double x, double y)
+    {
+        double w = card.PixelWidth, h = card.PixelHeight, range = 8 / zoom;
+        double bestDx = range + 1, bestDy = range + 1;
+
+        void TryX(double mine, double target) { var d = target - mine; if (Math.Abs(d) < Math.Abs(bestDx)) bestDx = d; }
+        void TryY(double mine, double target) { var d = target - mine; if (Math.Abs(d) < Math.Abs(bestDy)) bestDy = d; }
+
+        foreach (var o in Cards.Where(c => c != card).Select(Bounds))
+        {
+            TryX(x, o.Left); TryX(x + w, o.Right); TryX(x + w / 2, o.Left + o.Width / 2);
+            TryX(x, o.Right + CardGap); TryX(x + w, o.Left - CardGap);
+            TryY(y, o.Top); TryY(y + h, o.Bottom); TryY(y + h / 2, o.Top + o.Height / 2);
+            TryY(y, o.Bottom + CardGap); TryY(y + h, o.Top - CardGap);
+        }
+
+        if (Math.Abs(bestDx) <= range) x += bestDx;
+        if (Math.Abs(bestDy) <= range) y += bestDy;
+        return (Math.Max(0, x), Math.Max(0, y));
+    }
+
+    void Card_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        dragCandidate = null;
+        if (moving != null && sender == moveHandle) moveHandle.ReleaseMouseCapture(); // ends the move via LostMouseCapture
+    }
+
+    void Card_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (moving == null || sender != moveHandle) return;
+        var card = moving;
+        moving = null;
+        moveHandle = null;
+        card.IsLifted = false; // plays the drop animation
+
+        var screen = PointToScreen(Mouse.GetPosition(this));
+        if (Host?.CardDropped(card, screen) == true) return; // dropped on a page tab
+        Host?.CardLayoutChanged(card);
+    }
+
+    // ================================================================= Resizing (snaps to whole tiles)
+
+    DashboardCard? resizing;
+    Point resizeStart;
+    int resizeCols, resizeRows;
+
+    void IslandGrip_DragStarted(object sender, DragStartedEventArgs e)
+    {
+        if (Locked || Context<DashboardCard>(sender) is not { } card) return;
+        dragCandidate = null;
+        resizing = card;
+        resizeStart = Mouse.GetPosition(CardsHost);
+        resizeCols = card.DisplayCols;
+        resizeRows = card.DisplayRows;
+    }
+
+    void IslandGrip_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (resizing == null) return;
+        var p = Mouse.GetPosition(CardsHost);
+        var cols = Math.Clamp(resizeCols + (int)Math.Round((p.X - resizeStart.X) / Cell), resizing.MinCols, DashboardCard.MaxCols);
+        var rows = Math.Clamp(resizeRows + (int)Math.Round((p.Y - resizeStart.Y) / Cell), resizing.MinRows, DashboardCard.MaxRows);
+        if (cols == resizing.Layout.Cols && rows == resizing.Layout.Rows) return;
+        resizing.Layout.Cols = cols;
+        resizing.Layout.Rows = rows;
+        resizing.Recompute(Cell);
+        UpdateCanvasSize();
+    }
+
+    void IslandGrip_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        if (resizing == null) return;
+        var card = resizing;
+        resizing = null;
+        Host?.CardLayoutChanged(card);
+    }
+
+    // ================================================================= Dragging programs between groups
+
+    public const string AppFormat = "Launcher.App";
+
+    void Tile_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        dragStart = e.GetPosition(this);
+        dragCandidate = Context<AppEntry>(sender);
+    }
+
+    void Tile_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (dragCandidate is not AppEntry app || e.LeftButton != MouseButtonState.Pressed || !MovedFarEnough(e)) return;
+        dragCandidate = null;
+        try { DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(AppFormat, app.Id.ToString()), DragDropEffects.Move); }
+        finally
+        {
+            foreach (var c in Cards) c.IsDropTarget = false;
+        }
+    }
+
+    AppEntry? DraggedApp(DragEventArgs e) => e.Data.GetData(AppFormat) is string id ? Host?.FindApp(id) : null;
+
+    void Card_DragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        e.Effects = DragDropEffects.None;
+        if (Context<DashboardCard>(sender) is not GroupIsland island) { ClearTargets(); return; }
+
+        if (e.Data.GetDataPresent(AppFormat)) e.Effects = DragDropEffects.Move;
+        else if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effects = DragDropEffects.Copy;
+        foreach (var c in Cards) c.IsDropTarget = c == island && e.Effects != DragDropEffects.None;
+    }
+
+    void ClearTargets() { foreach (var c in Cards) c.IsDropTarget = false; }
+
+    void Card_DragLeave(object sender, DragEventArgs e)
+    {
+        if (Context<DashboardCard>(sender) is { } card) card.IsDropTarget = false;
+    }
+
+    void Card_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        ClearTargets();
+        if (Context<DashboardCard>(sender) is not GroupIsland island) return;
+        var group = island.IsUngrouped ? "" : island.Name;
+        if (DraggedApp(e) is { } app) Host?.MoveToGroup(app, group);
+        else if (e.Data.GetData(DataFormats.FileDrop) is string[] files) Host?.AddFiles(files, group);
+    }
+
+    // ================================================================= Panning (drag empty space, or hold the middle button)
+
+    bool panning;
+    Point panStart;
+    double panStartH, panStartV;
+
+    bool IsBlank(object? source)
+    {
+        for (var d = source as DependencyObject; d != null && d != Scroller; d = ParentOf(d))
+        {
+            if (d is ScrollBar or ButtonBase or TextBoxBase) return false;
+            if (d is FrameworkElement { DataContext: AppEntry or DashboardCard or MoreTile }) return false;
+        }
+        return true;
+    }
+
+    void Scroller_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+#if DEBUG
+        System.Diagnostics.Debug.WriteLine($"[Scroller] down on {e.OriginalSource?.GetType().Name}, blank={IsBlank(e.OriginalSource)}");
+#endif
+        var middle = e.ChangedButton == MouseButton.Middle;
+        if (!middle && (e.ChangedButton != MouseButton.Left || !IsBlank(e.OriginalSource))) return;
+
+        panning = true;
+        panStart = e.GetPosition(Scroller);
+        panStartH = Scroller.HorizontalOffset;
+        panStartV = Scroller.VerticalOffset;
+        Scroller.Cursor = Cursors.SizeAll;
+        Scroller.CaptureMouse();
+        e.Handled = true;
+    }
+
+    void Scroller_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!panning) return;
+        var p = e.GetPosition(Scroller);
+        Scroller.ScrollToHorizontalOffset(panStartH - (p.X - panStart.X));
+        Scroller.ScrollToVerticalOffset(panStartV - (p.Y - panStart.Y));
+        e.Handled = true;
+    }
+
+    void Scroller_PreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (panning) Scroller.ReleaseMouseCapture();
+    }
+
+    void Scroller_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (!panning) return;
+        panning = false;
+        Scroller.Cursor = null;
+    }
+}

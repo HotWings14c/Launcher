@@ -1,0 +1,91 @@
+using Velopack;
+using Velopack.Sources;
+
+namespace Launcher;
+
+/// <summary>
+/// Checks GitHub Releases for a newer Launcher, downloads it in the background,
+/// and installs it when the app restarts. Only works in a copy installed by Setup.exe.
+/// </summary>
+public sealed class UpdateService
+{
+    /// <summary>Where releases are published (a public GitHub repository).</summary>
+    public const string RepoUrl = "https://github.com/OWNER/Launcher";
+
+    readonly UpdateManager? manager;
+    UpdateInfo? ready;
+    bool busy;
+
+    /// <summary>Raised on the UI thread whenever the status changes.</summary>
+    public event Action? Changed;
+
+    public UpdateService()
+    {
+        try { manager = new UpdateManager(new GithubSource(RepoUrl, null, false)); }
+        catch { manager = null; }
+        Status = IsInstalled
+            ? "Checks GitHub for new versions and installs them automatically."
+            : "Updates work in the installed copy (from Setup.exe), not in test builds.";
+    }
+
+    public bool IsInstalled => manager?.IsInstalled == true;
+    public bool UpdateReady => ready != null;
+    public bool Busy => busy;
+    public string Status { get; private set; }
+
+    public string Version =>
+        manager?.CurrentVersion?.ToString()
+        ?? typeof(UpdateService).Assembly.GetName().Version?.ToString(3)
+        ?? "";
+
+    public string? ReadyVersion => ready?.TargetFullRelease.Version.ToString();
+
+    /// <summary>Looks for a newer release and downloads it. Safe to call often.</summary>
+    public async Task CheckAsync(bool manual)
+    {
+        if (manager == null || !IsInstalled || busy || ready != null) return;
+        busy = true;
+        Status = "Checking for updates…";
+        Changed?.Invoke();
+        try
+        {
+            var info = await manager.CheckForUpdatesAsync();
+            if (info == null)
+            {
+                Status = $"You have the latest version. Checked at {DateTime.Now:t}.";
+            }
+            else
+            {
+                Status = $"Downloading version {info.TargetFullRelease.Version}…";
+                Changed?.Invoke();
+                await manager.DownloadUpdatesAsync(info);
+                ready = info;
+                Status = $"Version {info.TargetFullRelease.Version} is ready. It installs the next time the Launcher is hidden or restarted.";
+            }
+        }
+        catch (Exception ex)
+        {
+            Status = manual ? $"Couldn't check for updates: {ex.Message}" : "Couldn't reach GitHub. It will try again later.";
+        }
+        finally
+        {
+            busy = false;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Closes the app, installs the downloaded version and starts it again.</summary>
+    public void ApplyAndRestart(bool hidden)
+    {
+        if (manager == null || ready == null) return;
+        manager.ApplyUpdatesAndRestart(ready.TargetFullRelease, hidden ? new[] { App.HiddenArgument } : null);
+    }
+
+    /// <summary>Installs the downloaded version after the app has quit, without restarting it.</summary>
+    public void ApplyAfterExit()
+    {
+        if (manager == null || ready == null) return;
+        try { manager.WaitExitThenApplyUpdates(ready.TargetFullRelease, silent: true, restart: false); }
+        catch { }
+    }
+}

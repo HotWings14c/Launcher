@@ -1,0 +1,7 @@
+# Build output and Visual Studio's local files
+bin/
+obj/
+.vs/
+publish/
+Releases/
+*.user

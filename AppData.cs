@@ -1,0 +1,92 @@
+using System.IO;
+using System.Text.Json;
+
+namespace Launcher;
+
+public class AppSettings
+{
+    public double Width { get; set; } = 1100;
+    public double Height { get; set; } = 700;
+    public string TileSize { get; set; } = "M";   // S, M, L
+    public string SortMode { get; set; } = "Name"; // Name, Used, Recent
+    public bool SidebarPinned { get; set; }
+    public bool TrayHintShown { get; set; }
+    public uint HotkeyModifiers { get; set; } = Hotkey.Alt | Hotkey.Shift;
+    public uint HotkeyKey { get; set; } = 0x20; // Space
+    public string CurrentPage { get; set; } = "home";
+    public string AllView { get; set; } = "Board";    // Board or List
+    public bool LockLayout { get; set; }
+    public double Zoom { get; set; } = 1;
+    // Second-screen display mode
+    public bool DisplayEnabled { get; set; }
+    public string DisplayScreen { get; set; } = "";   // Windows device name, e.g. \\.\DISPLAY2
+    public string DisplayPage { get; set; } = "home";
+    public double DisplayZoom { get; set; } = 1;
+    public bool HotkeyEnabled { get; set; } = true;
+    public bool StartHidden { get; set; } = true;     // when started with Windows
+    public bool CloseToTray { get; set; } = true;
+    public bool HideAfterLaunch { get; set; }
+    public string Theme { get; set; } = "Dark";       // Dark, Midnight, Light
+    public string Accent { get; set; } = "#7C5CFF";
+    public string AccentBeforeGlass { get; set; } = "";
+}
+
+public class AppData
+{
+    public int Version { get; set; } = 2;
+    public List<AppEntry> Apps { get; set; } = new();
+    public List<string> Categories { get; set; } = new();
+    public Dictionary<string, IslandLayout> Islands { get; set; } = new(); // keyed by lower-case group name
+    public List<WidgetInfo> Widgets { get; set; } = new();
+    public List<PageInfo> Pages { get; set; } = new() { new PageInfo { Id = "home", Name = "Home" } };
+    public List<string> DashboardOrder { get; set; } = new(); // card keys: "g:<group>" or "w:<widget id>"
+    public AppSettings Settings { get; set; } = new();
+}
+
+/// <summary>Loads and saves %APPDATA%\Launcher\apps.json.</summary>
+public static class Storage
+{
+    public static readonly string Folder = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Launcher");
+    static readonly string FilePath = System.IO.Path.Combine(Folder, "apps.json");
+    static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+
+    public static AppData Load()
+    {
+        try
+        {
+            if (!File.Exists(FilePath)) return new AppData();
+            var json = File.ReadAllText(FilePath);
+            using var doc = JsonDocument.Parse(json);
+
+            // Version 1 files were a plain list of programs.
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                return new AppData { Apps = JsonSerializer.Deserialize<List<AppEntry>>(json, Options) ?? new() };
+
+            var data = JsonSerializer.Deserialize<AppData>(json, Options) ?? new AppData();
+            data.Apps ??= new();
+            data.Categories ??= new();
+            data.Settings ??= new();
+            data.Islands ??= new();
+            data.Widgets ??= new();
+            data.Pages ??= new();
+            if (data.Pages.Count == 0) data.Pages.Add(new PageInfo { Id = "home", Name = "Home" });
+            data.DashboardOrder ??= new();
+            return data;
+        }
+        catch
+        {
+            // Keep a copy of an unreadable file instead of silently losing it.
+            try { File.Copy(FilePath, FilePath + ".bak", true); } catch { }
+            return new AppData();
+        }
+    }
+
+    public static void Save(AppData data)
+    {
+        Directory.CreateDirectory(Folder);
+        var tmp = FilePath + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(data, Options));
+        File.Move(tmp, FilePath, true);
+    }
+}

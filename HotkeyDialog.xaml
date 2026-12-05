@@ -1,0 +1,32 @@
+<Window x:Class="Launcher.HotkeyDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Change hotkey" Width="420" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Foreground="{DynamicResource TextBrush}" FontFamily="{StaticResource UiFont}" FontSize="13"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Border Margin="16" Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}"
+            BorderThickness="1" CornerRadius="14" MouseLeftButtonDown="Border_MouseLeftButtonDown">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity="0.55" />
+        </Border.Effect>
+        <StackPanel Margin="24,20,24,22">
+            <TextBlock Text="Change hotkey" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock Text="Press the keys you want to use to show or hide the Launcher from anywhere. Include Ctrl, Alt or the Windows key."
+                       Foreground="{DynamicResource SubTextBrush}" TextWrapping="Wrap" Margin="0,6,0,16" />
+            <Border x:Name="KeysBox" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="14" >
+                <TextBlock x:Name="KeysText" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            </Border>
+            <TextBlock x:Name="HintText" Foreground="{DynamicResource SubTextBrush}" FontSize="12" Margin="0,8,0,0"
+                       HorizontalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+                <Button Style="{StaticResource GhostButton}" Content="Cancel" Focusable="False" Click="Cancel_Click" />
+                <Button x:Name="SaveButton" Style="{StaticResource AccentButton}" Content="Save" Margin="10,0,0,0"
+                        Focusable="False" Click="Save_Click" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>
