@@ -7,7 +7,7 @@
         Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="13"
         AllowDrop="True" DragEnter="Window_DragOver" DragOver="Window_DragOver"
-        DragLeave="Window_DragLeave" Drop="Window_Drop"
+        Drop="Window_Drop"
         PreviewKeyDown="Window_PreviewKeyDown" PreviewTextInput="Window_PreviewTextInput"
         PreviewMouseLeftButtonUp="Window_PreviewMouseLeftButtonUp"
         SourceInitialized="Window_SourceInitialized" StateChanged="Window_StateChanged"

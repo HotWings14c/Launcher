@@ -103,6 +103,7 @@ public partial class MainWindow : Window, IDashboardHost
 
         InitDashboard();
         InitUpdates();
+        InitDropOverlay();
         if (data.Settings.ExplorerMenu) ExplorerMenu.Register(); // keeps it pointing at this copy
         InitTutorial();
         (data.Settings.AllView == "List" ? ViewList : ViewBoard).IsChecked = true;
@@ -1227,6 +1228,23 @@ public partial class MainWindow : Window, IDashboardHost
         }
         else e.Effects = DragDropEffects.None;
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// Keeps the "Drop to add" overlay honest. Parts of the window (the board, groups, the sidebar) handle their
+    /// own drops, so the window's own Drop never ran and the overlay stayed stuck on screen.
+    /// </summary>
+    void InitDropOverlay()
+    {
+        // Every drag step starts hidden; Window_DragOver shows it again only where the window itself takes the drop.
+        PreviewDragOver += (_, _) => DropOverlay.Visibility = Visibility.Collapsed;
+        PreviewDragEnter += (_, _) => DropOverlay.Visibility = Visibility.Collapsed;
+        // Wherever the drop lands, it's over.
+        PreviewDrop += (_, _) => DropOverlay.Visibility = Visibility.Collapsed;
+        AddHandler(DragLeaveEvent, new DragEventHandler(Window_DragLeave), handledEventsToo: true);
+        // Mouse movement means no drag is going on any more (during a drag only drag events arrive).
+        PreviewMouseMove += (_, _) => { if (DropOverlay.Visibility == Visibility.Visible) DropOverlay.Visibility = Visibility.Collapsed; };
+        Deactivated += (_, _) => DropOverlay.Visibility = Visibility.Collapsed;
     }
 
     void Window_DragLeave(object sender, DragEventArgs e)
