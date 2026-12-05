@@ -65,7 +65,7 @@ public static class Browsers
                         var exe = ExeFromCommand(command?.GetValue(null) as string);
                         if (exe == null || !File.Exists(exe)) continue;
                         var keyName = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
-                        if (found.Any(b => b.Key == keyName)) continue;
+                        if (found.Any(b => b.Key == keyName) || keyName == "iexplore") continue; // skip Internet Explorer
                         // Opera's exe is called launcher.exe; make sure it's really Opera.
                         if (keyName == "launcher" && !exe.Contains("Opera", StringComparison.OrdinalIgnoreCase)) continue;
 
@@ -85,7 +85,19 @@ public static class Browsers
     }
 
     static string CleanName(string name) =>
-        name.Replace("Google Chrome", "Chrome").Replace("Microsoft Edge", "Edge").Replace("Mozilla Firefox", "Firefox").Trim();
+        name.Replace("Google Chrome", "Chrome").Replace("Microsoft Edge", "Edge").Replace("Mozilla Firefox", "Firefox")
+            .Replace("Zen Browser", "Zen").Replace(" Stable", "").Trim();
+
+    /// <summary>A short name for a site: "music.youtube.com" → "Youtube", "bbc.co.uk" → "Bbc".</summary>
+    public static string SiteName(Uri uri)
+    {
+        var labels = uri.Host.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        if (labels.Length < 2) return uri.Host;
+        var main = labels[^2];
+        // Two-part endings like .co.uk or .com.au
+        if (labels.Length >= 3 && labels[^1].Length == 2 && main.Length <= 3) main = labels[^3];
+        return System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(main);
+    }
 
     static string? ExeFromCommand(string? command)
     {
@@ -215,7 +227,8 @@ public static class Browsers
                 foreach (var (title, url, folder) in marks)
                 {
                     if (!IsWebAddress(url) || !seen.Add(url)) continue;
-                    var name = title.Trim();
+                    // Drop unread counts like "(563) YouTube".
+                    var name = System.Text.RegularExpressions.Regex.Replace(title.Trim(), @"^\(\d+\+?\)\s*", "");
                     if (name.Length == 0 && Uri.TryCreate(url, UriKind.Absolute, out var u)) name = WebsiteDialog.NameFor(u);
                     result.Add(new Candidate
                     {
@@ -321,7 +334,7 @@ public static class Browsers
             .Select(g =>
             {
                 var top = g.First().Uri!;
-                return new SiteVisit(WebsiteDialog.NameFor(top), $"{top.Scheme}://{top.Host}/", g.Key, g.Sum(x => x.Visits));
+                return new SiteVisit(SiteName(top), $"{top.Scheme}://{top.Host}/", g.Key, g.Sum(x => x.Visits));
             })
             .OrderByDescending(s => s.Visits)
             .Take(count)

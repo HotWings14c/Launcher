@@ -101,6 +101,7 @@ public partial class MainWindow : Window, IDashboardHost
         (sortMode switch { "Used" => SortUsed, "Recent" => SortRecent, _ => SortName }).IsChecked = true;
         (data.Settings.TileSize switch { "S" => SizeS, "L" => SizeL, _ => SizeM }).IsChecked = true;
 
+        InitAccentSpectrum();
         InitDashboard();
         InitUpdates();
         InitDropOverlay();
@@ -2110,10 +2111,11 @@ public partial class MainWindow : Window, IDashboardHost
         BackupDesc.Text = $"Keeps the last 20 copies in {Backup.Folder}. With OneDrive they follow you to a new PC.";
         LastBackupText.Text = s.LastBackup is { } lb ? $"Last backup: {lb:g}" : "No backups yet.";
 
-        (s.Theme switch { "Midnight" => ThemeMidnight, "Light" => ThemeLight, "Glass" => ThemeGlass, _ => ThemeDark }).IsChecked = true;
+        (s.Theme switch { "Midnight" => ThemeMidnight, "Light" => ThemeLight, "Glass" => ThemeGlass, "Liquid" => ThemeLiquid, _ => ThemeDark }).IsChecked = true;
         foreach (var swatch in AccentSwatches.Children.OfType<RadioButton>())
             swatch.IsChecked = string.Equals(swatch.Tag as string, s.Accent, StringComparison.OrdinalIgnoreCase);
         AccentHexBox.Text = s.Accent;
+        if (ThemeManager.TryParse(s.Accent, out var accentColor)) AccentSpectrum.SetColor(accentColor);
 
         DataPathText.Text = Storage.Folder;
         VersionText.Text = $"Launcher {updates.Version}  ·  .NET {Environment.Version.ToString(2)}";
@@ -2336,6 +2338,37 @@ public partial class MainWindow : Window, IDashboardHost
         }
         SetAccent($"#{color.R:X2}{color.G:X2}{color.B:X2}");
     }
+
+    // ----- accent gradient picker
+
+    readonly DispatcherTimer spectrumTimer = new() { Interval = TimeSpan.FromMilliseconds(90) };
+    System.Windows.Media.Color? pendingAccent;
+
+    void InitAccentSpectrum()
+    {
+        // While dragging, the colour updates live (a few times a second, so the backdrop doesn't stutter).
+        spectrumTimer.Tick += (_, _) =>
+        {
+            spectrumTimer.Stop();
+            if (pendingAccent is not { } c) return;
+            data.Settings.Accent = Hex(c);
+            ApplyLook();
+        };
+        AccentSpectrum.ColorChanging += c =>
+        {
+            pendingAccent = c;
+            AccentHexBox.Text = Hex(c);
+            if (!spectrumTimer.IsEnabled) spectrumTimer.Start();
+        };
+        AccentSpectrum.ColorCommitted += c =>
+        {
+            spectrumTimer.Stop();
+            pendingAccent = null;
+            SetAccent(Hex(c));
+        };
+    }
+
+    static string Hex(System.Windows.Media.Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     void SetAccent(string hex)
     {

@@ -393,6 +393,7 @@
                                         <RadioButton x:Name="ThemeMidnight" Style="{StaticResource Pill}" GroupName="Theme" Tag="Midnight" Content="Midnight" Checked="Theme_Checked" />
                                         <RadioButton x:Name="ThemeLight" Style="{StaticResource Pill}" GroupName="Theme" Tag="Light" Content="Light" Checked="Theme_Checked" />
                                         <RadioButton x:Name="ThemeGlass" Style="{StaticResource Pill}" GroupName="Theme" Tag="Glass" Content="Glass" Checked="Theme_Checked" />
+                                        <RadioButton x:Name="ThemeLiquid" Style="{StaticResource Pill}" GroupName="Theme" Tag="Liquid" Content="Liquid glass" Checked="Theme_Checked" />
                                     </StackPanel>
                                 </Border>
                                 <StackPanel>
@@ -412,6 +413,8 @@
                                                  KeyDown="AccentHexBox_KeyDown" LostFocus="AccentHexBox_LostFocus" />
                                     </StackPanel>
                                 </WrapPanel>
+                                <!-- Pick any colour: drag across the gradient -->
+                                <local:ColorSpectrum x:Name="AccentSpectrum" HorizontalAlignment="Left" Margin="0,14,0,0" />
                             </StackPanel>
                             <Border Style="{StaticResource RowDivider}" />
                             <DockPanel Style="{StaticResource SettingRow}">

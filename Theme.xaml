@@ -19,6 +19,9 @@
     </LinearGradientBrush>
 
     <SolidColorBrush x:Key="BgBrush" Color="#111217" />
+    <SolidColorBrush x:Key="CardEdgeBrush" Color="#2A2D38" />
+    <SolidColorBrush x:Key="AccentFillBrush" Color="#7C5CFF" />
+    <CornerRadius x:Key="CardRadius">14</CornerRadius>
     <SolidColorBrush x:Key="SidebarBrush" Color="#16171D" />
     <SolidColorBrush x:Key="TabBrush" Color="Transparent" />
     <SolidColorBrush x:Key="TabBorderBrush" Color="Transparent" />
@@ -49,7 +52,7 @@
 
     <!-- ============ Buttons ============ -->
     <Style x:Key="AccentButton" TargetType="Button">
-        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
         <Setter Property="Foreground" Value="White" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="FontSize" Value="13" />
@@ -304,10 +307,11 @@
             </Setter.Value>
         </Setter>
         <Setter Property="Padding" Value="12,8,12,12" />
-        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CardRadius}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardEdgeBrush}" />
+        <Setter Property="Effect" Value="{DynamicResource CardEffect}" />
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
                 <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
@@ -767,7 +771,7 @@
     <!-- ============ Settings page ============ -->
     <Style x:Key="SettingsCard" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardEdgeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="12" />
         <Setter Property="Padding" Value="20,6" />

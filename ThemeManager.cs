@@ -1,12 +1,13 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 
 namespace Launcher;
 
 /// <summary>Switches the color scheme and accent color while the app is running.</summary>
 public static class ThemeManager
 {
-    public static readonly string[] Themes = { "Dark", "Midnight", "Light", "Glass" };
+    public static readonly string[] Themes = { "Dark", "Midnight", "Light", "Glass", "Liquid" };
 
     /// <summary>The accent the Glass theme starts with (a warm orange).</summary>
     public const string GlassAccent = "#FF6A1F";
@@ -30,6 +31,9 @@ public static class ThemeManager
         // Frosted glass: see-through cards with thin light edges over a warm, blurred glow (BgBrush is drawn below).
         ["Glass"] = new[] { "#0E0E11", "#F5141418", "#14FFFFFF", "#24FFFFFF", "#12FFFFFF", "#26FFFFFF", "#F4F2EF", "#A8A29C",
                             "#16FFFFFF", "#F21B1B20", "#F21E1E23", "#33FFFFFF", "#55FFFFFF", "#38FFFFFF", "#E4E1DC" },
+        // 3D liquid glass: glossy see-through cards with bright rims over a deep holographic glow.
+        ["Liquid"] = new[] { "#0A0B1C", "#F0101227", "#18FFFFFF", "#28FFFFFF", "#14FFFFFF", "#30FFFFFF", "#F3F4FF", "#A3AAD0",
+                             "#1AFFFFFF", "#F2131531", "#F2161936", "#40FFFFFF", "#66FFFFFF", "#3AFFFFFF", "#E8EAFF" },
     };
 
     static readonly string[] Keys =
@@ -68,6 +72,33 @@ public static class ThemeManager
                 Color.FromArgb(0x18, 255, 255, 255), new Point(0, 0), new Point(1, 1)));
         }
 
+        var liquid = theme == "Liquid";
+        if (liquid)
+        {
+            res["BgBrush"] = LiquidBackdrop(accent);
+            // Glossy glass: bright at the top like a reflection, clear in the middle, a little of the accent at the bottom.
+            res["SurfaceBrush"] = Frozen(new LinearGradientBrush(new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(0x30, 255, 255, 255), 0),
+                new GradientStop(Color.FromArgb(0x12, 255, 255, 255), 0.45),
+                new GradientStop(Color.FromArgb(0x0C, 255, 255, 255), 0.7),
+                new GradientStop(Color.FromArgb(0x22, accent.R, accent.G, accent.B), 1)
+            }, new Point(0, 0), new Point(0.3, 1)));
+            res["SurfaceHoverBrush"] = Frozen(new LinearGradientBrush(new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(0x40, 255, 255, 255), 0),
+                new GradientStop(Color.FromArgb(0x1C, 255, 255, 255), 0.5),
+                new GradientStop(Color.FromArgb(0x30, accent.R, accent.G, accent.B), 1)
+            }, new Point(0, 0), new Point(0.3, 1)));
+        }
+
+        // Card edges, rounding and glow: Liquid gets light-catching rims and a soft halo; the others keep a plain line.
+        res["CardEdgeBrush"] = liquid ? LiquidEdge(accent) : res["LineBrush"];
+        res["CardRadius"] = new CornerRadius(liquid ? 22 : 14);
+        res["CardEffect"] = liquid
+            ? Frozen(new DropShadowEffect { Color = Mix(accent, Color.FromRgb(0x6E, 0xE7, 0xFF), 0.5), BlurRadius = 26, ShadowDepth = 0, Opacity = 0.28 })
+            : null;
+
         var hover = Mix(accent, Colors.White, 0.18);
         var second = Mix(accent, Color.FromRgb(0x4F, 0xAC, 0xFE), 0.55);
 
@@ -75,10 +106,12 @@ public static class ThemeManager
         res["AccentBrush"] = Frozen(new SolidColorBrush(accent));
         res["AccentHoverBrush"] = Frozen(new SolidColorBrush(theme == "Light" ? Mix(accent, Colors.Black, 0.12) : hover));
         res["AccentSoftBrush"] = Frozen(new SolidColorBrush(accent) { Opacity = theme == "Light" ? 0.12 : 0.16 });
-        res["AccentGradient"] = Frozen(new LinearGradientBrush(accent, second, new Point(0, 0), new Point(1, 1)));
+        res["AccentGradient"] = liquid ? Holographic(accent) : Frozen(new LinearGradientBrush(accent, second, new Point(0, 0), new Point(1, 1)));
+        // Filled buttons: holographic in Liquid, the plain accent elsewhere.
+        res["AccentFillBrush"] = liquid ? Holographic(accent) : res["AccentBrush"];
 
         // Page tabs: Glass shows them as outlined pills with the current one filled solid, like its buttons.
-        var glass = theme == "Glass";
+        var glass = theme is "Glass" or "Liquid";
         res["TabBrush"] = glass ? res["SurfaceBrush"] : Brushes.Transparent;
         res["TabBorderBrush"] = glass ? res["LineBrush"] : Brushes.Transparent;
         res["TabCurrentBrush"] = glass ? res["AccentBrush"] : res["AccentSoftBrush"];
@@ -130,8 +163,81 @@ public static class ThemeManager
         return Frozen(backdrop);
     }
 
+    /// <summary>
+    /// Deep navy-to-violet with holographic glows (the accent plus its neighbours on the colour wheel)
+    /// and a faint diagonal light streak, so the glass cards have something to refract.
+    /// </summary>
+    static Brush LiquidBackdrop(Color accent)
+    {
+        var group = new DrawingGroup();
+        group.Children.Add(new GeometryDrawing(new LinearGradientBrush(Color.FromRgb(0x08, 0x0A, 0x1A), Color.FromRgb(0x14, 0x0C, 0x26), 90),
+            null, new RectangleGeometry(new Rect(0, 0, 100, 100))));
+
+        void Glow(double cx, double cy, double rx, double ry, Color c, double strength)
+        {
+            var brush = new RadialGradientBrush
+            {
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb((byte)(255 * strength), c.R, c.G, c.B), 0),
+                    new GradientStop(Color.FromArgb((byte)(90 * strength), c.R, c.G, c.B), 0.5),
+                    new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1)
+                }
+            };
+            group.Children.Add(new GeometryDrawing(brush, null, new EllipseGeometry(new Point(cx, cy), rx, ry)));
+        }
+
+        Glow(14, 18, 48, 40, Shifted(accent, 0, 0.9, 0.62), 0.55);      // the accent, top left
+        Glow(92, 8, 40, 34, Shifted(accent, -70, 0.75, 0.70), 0.40);    // a cooler shade (towards cyan), top right
+        Glow(84, 94, 55, 42, Shifted(accent, 55, 0.80, 0.62), 0.50);    // a warmer shade (towards pink), bottom right
+        Glow(8, 96, 42, 34, Shifted(accent, 25, 0.70, 0.45), 0.40);     // violet-ish, bottom left
+        Glow(55, 50, 60, 40, Color.FromRgb(0x10, 0x12, 0x2A), 0.60);    // keeps the middle calm
+
+        // A soft holographic streak from top right to bottom left.
+        var streak = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+        foreach (var (shift, offset) in new[] { (-60.0, 0.0), (0.0, 0.3), (60.0, 0.6), (120.0, 1.0) })
+        {
+            var c = Shifted(accent, shift, 0.6, 0.9);
+            streak.GradientStops.Add(new GradientStop(Color.FromArgb(0x14, c.R, c.G, c.B), offset));
+        }
+        var band = new RectangleGeometry(new Rect(-20, 44, 140, 10), 5, 5) { Transform = new RotateTransform(-28, 50, 50) };
+        group.Children.Add(new GeometryDrawing(streak, null, band));
+
+        var backdrop = new DrawingBrush(group)
+        {
+            Stretch = Stretch.Fill,
+            ViewboxUnits = BrushMappingMode.Absolute,
+            Viewbox = new Rect(0, 0, 100, 100)
+        };
+        RenderOptions.SetCachingHint(backdrop, CachingHint.Cache);
+        return Frozen(backdrop);
+    }
+
+    /// <summary>A glass rim: bright where light hits the top-left corner and bottom edge, nearly clear between.</summary>
+    static Brush LiquidEdge(Color accent)
+    {
+        var glint = Mix(accent, Color.FromRgb(0x6E, 0xE7, 0xFF), 0.55);
+        return Frozen(new LinearGradientBrush(new GradientStopCollection
+        {
+            new GradientStop(Color.FromArgb(0xEE, 255, 255, 255), 0),
+            new GradientStop(Color.FromArgb(0x99, glint.R, glint.G, glint.B), 0.2),
+            new GradientStop(Color.FromArgb(0x22, 255, 255, 255), 0.45),
+            new GradientStop(Color.FromArgb(0x18, 255, 255, 255), 0.7),
+            new GradientStop(Color.FromArgb(0xB0, glint.R, glint.G, glint.B), 1)
+        }, new Point(0, 0), new Point(0.4, 1)));
+    }
+
+    /// <summary>An iridescent sweep through the accent's neighbouring hues, like a CD or soap bubble.</summary>
+    static Brush Holographic(Color accent) => Frozen(new LinearGradientBrush(new GradientStopCollection
+    {
+        new GradientStop(Shifted(accent, -45, 0.70, 0.95), 0),
+        new GradientStop(Shifted(accent, 0, 0.85, 0.90), 0.35),
+        new GradientStop(Shifted(accent, 50, 0.65, 0.95), 0.7),
+        new GradientStop(Shifted(accent, 110, 0.45, 1.0), 1)
+    }, new Point(0, 0), new Point(1, 1)));
+
     /// <summary>The colour with its hue turned, its saturation scaled and its brightness set (HSV).</summary>
-    static Color Shifted(Color c, double hueShift, double satScale, double value)
+    public static Color Shifted(Color c, double hueShift, double satScale, double value)
     {
         double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
         double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
