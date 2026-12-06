@@ -27,6 +27,11 @@ public static class Program
             .OnFirstRun(_ => JustInstalled = true)
             .Run();
 
+        // Programs we start inherit our working folder. If that's the install folder, anything still running
+        // (a browser, a game) keeps it locked and the updater can't replace it, so work from the user's folder.
+        try { Environment.CurrentDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); }
+        catch { }
+
         var app = new App();
         app.InitializeComponent();
         app.Run();
