@@ -19,6 +19,8 @@ public sealed class VoiceMember
     public bool Deafened { get; init; }
     public bool Speaking { get; set; }
     public bool IsYou { get; init; }
+    /// <summary>Sharing their screen or a game (Go Live).</summary>
+    public bool Streaming { get; init; }
     public string Status => Deafened ? "Deafened" : Muted ? "Muted" : IsYou ? "You" : "";
 }
 
@@ -41,7 +43,7 @@ public sealed class DiscordVoice
     NamedPipeClientStream? pipe;
     CancellationTokenSource? cts;
     bool connecting;
-    string? userId, channelId;
+    string? userId, channelId, guildId;
 
     /// <summary>Raised on the UI thread whenever anything shown in the widget changes.</summary>
     public event Action? Changed;
@@ -227,6 +229,7 @@ public sealed class DiscordVoice
 
         var changed = channelId != newId;
         channelId = newId;
+        guildId = channel?["guild_id"]?.GetValue<string>();
         if (channel == null)
         {
             Members = new();
@@ -271,6 +274,7 @@ public sealed class DiscordVoice
             Id = id, Name = name, Avatar = avatar, IsYou = id == userId,
             Muted = Flag("mute") || Flag("self_mute") || Flag("suppress"),
             Deafened = Flag("deaf") || Flag("self_deaf"),
+            Streaming = Flag("self_stream"),
             Speaking = Members.FirstOrDefault(m => m.Id == id)?.Speaking == true
         };
     }
@@ -298,6 +302,15 @@ public sealed class DiscordVoice
         if (!Connected) return;
         try { ReadSettings((await SendAsync("SET_VOICE_SETTINGS", new JsonObject { ["deaf"] = !SelfDeafened }))["data"]); }
         catch (Exception ex) { Log.Warn("Discord deafen: " + ex.Message); }
+    }
+
+    /// <summary>Brings Discord to the front on the call you're in, where a shared stream is one click away.</summary>
+    public void OpenCall()
+    {
+        if (channelId == null) return;
+        var url = $"discord://-/channels/{(string.IsNullOrEmpty(guildId) ? "@me" : guildId)}/{channelId}";
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) { Log.Warn("Discord open call: " + ex.Message); }
     }
 
     public async Task LeaveAsync()

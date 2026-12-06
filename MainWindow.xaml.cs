@@ -1127,6 +1127,9 @@ public partial class MainWindow : Window, IDashboardHost
             case (DiscordWidget, "deafen"):
                 _ = discord.ToggleDeafenAsync();
                 return;
+            case (DiscordWidget, "open"):
+                discord.OpenCall();
+                return;
             case (DiscordWidget, "leave"):
                 _ = discord.LeaveAsync();
                 return;
