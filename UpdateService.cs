@@ -83,10 +83,24 @@ public sealed class UpdateService
     }
 
     /// <summary>Installs the downloaded version after the app has quit, without restarting it.</summary>
-    public void ApplyAfterExit()
+    /// <summary>
+    /// Installs a downloaded update once we've quit. Returns true when the updater will also start EDASH
+    /// again afterwards (asked for with <paramref name="restart"/>), so the caller shouldn't start it itself:
+    /// the updater closes any copy that's running while it works.
+    /// </summary>
+    public bool ApplyAfterExit(bool restart = false)
     {
-        if (manager == null || ready == null) return;
-        try { manager.WaitExitThenApplyUpdates(ready.TargetFullRelease, silent: true, restart: false); }
-        catch { }
+        if (manager == null || ready == null) return false;
+        try
+        {
+            manager.WaitExitThenApplyUpdates(ready.TargetFullRelease, silent: true, restart: restart);
+            Log.Info($"Update {ready.TargetFullRelease.Version} will be installed on exit (restart: {restart})");
+            return restart;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Apply update on exit", ex);
+            return false;
+        }
     }
 }

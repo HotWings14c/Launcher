@@ -108,6 +108,7 @@
                         </StackPanel.Style>
                         <Grid Width="{DynamicResource TileIconSize}" Height="{DynamicResource TileIconSize}"
                               Margin="0,0,0,10" HorizontalAlignment="Center">
+                            <Border Margin="{DynamicResource IconPlateMargin}" CornerRadius="{DynamicResource IconPlateRadius}" Background="{DynamicResource IconPlateBrush}" BorderBrush="{DynamicResource IconPlateEdge}" BorderThickness="{DynamicResource IconPlateEdgeWidth}" />
                             <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
                             <Border Width="18" Height="3" CornerRadius="1.5" Background="{DynamicResource AccentBrush}"
                                     VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,-7"
@@ -128,7 +129,8 @@
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                         </Grid>
-                        <TextBlock Text="{Binding Name}" FontSize="12.5" TextAlignment="Center"
+                        <TextBlock Text="{Binding Name}" FontSize="{DynamicResource TileLabelSize}" TextAlignment="Center"
+                                   Margin="{DynamicResource IconLabelGap}" Visibility="{DynamicResource TileLabelVisibility}"
                                    TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34"
                                    LineHeight="16" LineStackingStrategy="BlockLineHeight" />
                     </StackPanel>
@@ -385,96 +387,15 @@
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="APPEARANCE" />
                         <Border Style="{StaticResource SettingsCard}">
-                            <StackPanel>
                             <DockPanel Style="{StaticResource SettingRow}">
-                                <Border DockPanel.Dock="Right" Style="{StaticResource PillGroup}" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="ThemeDark" Style="{StaticResource Pill}" GroupName="Theme" Tag="Dark" Content="Dark" Checked="Theme_Checked" />
-                                        <RadioButton x:Name="ThemeMidnight" Style="{StaticResource Pill}" GroupName="Theme" Tag="Midnight" Content="Midnight" Checked="Theme_Checked" />
-                                        <RadioButton x:Name="ThemeLight" Style="{StaticResource Pill}" GroupName="Theme" Tag="Light" Content="Light" Checked="Theme_Checked" />
-                                        <RadioButton x:Name="ThemeGlass" Style="{StaticResource Pill}" GroupName="Theme" Tag="Glass" Content="Glass" Checked="Theme_Checked" />
-                                        <RadioButton x:Name="ThemeLiquid" Style="{StaticResource Pill}" GroupName="Theme" Tag="Liquid" Content="Liquid glass" Checked="Theme_Checked" />
-                                        <RadioButton x:Name="ThemeClear" Style="{StaticResource Pill}" GroupName="Theme" Tag="Clear" Content="Clear" Checked="Theme_Checked" />
-                                    </StackPanel>
-                                </Border>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Open Customize"
+                                        VerticalAlignment="Center" Click="OpenCustomize_Click" />
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Color scheme" />
-                                    <TextBlock Style="{StaticResource SettingDesc}" Text="Midnight uses true black, which looks great on OLED screens. Clear lets your desktop show through." />
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Colours, background, cards and icons" />
+                                    <TextBlock Style="{StaticResource SettingDesc}" TextWrapping="Wrap"
+                                               Text="These now have their own Customize page, with a live preview." />
                                 </StackPanel>
                             </DockPanel>
-                            <!-- Clear theme options -->
-                            <StackPanel x:Name="ClearOptions">
-                                <DockPanel Style="{StaticResource SettingRow}">
-                                    <Border DockPanel.Dock="Right" Style="{StaticResource PillGroup}" VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
-                                            <RadioButton x:Name="ClearFrosted" Style="{StaticResource Pill}" GroupName="ClearStyle" Tag="blur"
-                                                         Content="Frosted" Checked="ClearStyle_Checked" />
-                                            <RadioButton x:Name="ClearSeeThrough" Style="{StaticResource Pill}" GroupName="ClearStyle" Tag="clear"
-                                                         Content="See-through" Checked="ClearStyle_Checked" />
-                                        </StackPanel>
-                                    </Border>
-                                    <StackPanel>
-                                        <TextBlock Style="{StaticResource SettingTitle}" Text="What shows behind the window" />
-                                        <TextBlock x:Name="ClearStyleDesc" Style="{StaticResource SettingDesc}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </DockPanel>
-                                <DockPanel Style="{StaticResource SettingRow}">
-                                    <Border DockPanel.Dock="Right" Style="{StaticResource PillGroup}" VerticalAlignment="Center">
-                                        <StackPanel x:Name="ClearTintPills" Orientation="Horizontal">
-                                            <RadioButton Style="{StaticResource Pill}" GroupName="ClearTint" Tag="0" Content="None" Checked="ClearTint_Checked" />
-                                            <RadioButton Style="{StaticResource Pill}" GroupName="ClearTint" Tag="25" Content="Light" Checked="ClearTint_Checked" />
-                                            <RadioButton Style="{StaticResource Pill}" GroupName="ClearTint" Tag="45" Content="Medium" Checked="ClearTint_Checked" />
-                                            <RadioButton Style="{StaticResource Pill}" GroupName="ClearTint" Tag="65" Content="Strong" Checked="ClearTint_Checked" />
-                                        </StackPanel>
-                                    </Border>
-                                    <StackPanel>
-                                        <TextBlock Style="{StaticResource SettingTitle}" Text="Darken what shows through" />
-                                        <TextBlock Style="{StaticResource SettingDesc}" Text="Helps text stand out over a bright wallpaper." />
-                                    </StackPanel>
-                                </DockPanel>
-                            </StackPanel>
-                            <Border Style="{StaticResource RowDivider}" />
-                            <StackPanel Margin="0,12">
-                                <TextBlock Style="{StaticResource SettingTitle}" Text="Accent color" />
-                                <TextBlock Style="{StaticResource SettingDesc}" Text="Used for buttons, highlights and the selected item." />
-                                <WrapPanel Margin="0,12,0,0">
-                                    <WrapPanel x:Name="AccentSwatches" VerticalAlignment="Center" />
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-                                        <TextBlock Text="Custom" Foreground="{DynamicResource SubTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                        <TextBox x:Name="AccentHexBox" Width="104" Tag="#RRGGBB" Padding="10,6"
-                                                 KeyDown="AccentHexBox_KeyDown" LostFocus="AccentHexBox_LostFocus" />
-                                    </StackPanel>
-                                </WrapPanel>
-                                <!-- Pick any colour: drag across the gradient -->
-                                <local:ColorSpectrum x:Name="AccentSpectrum" HorizontalAlignment="Left" Margin="0,14,0,0" />
-                            </StackPanel>
-                            <Border Style="{StaticResource RowDivider}" />
-                            <DockPanel Style="{StaticResource SettingRow}">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button x:Name="RemoveBackgroundButton" Style="{StaticResource GhostButton}" Content="Remove" Padding="14,7"
-                                            Margin="0,0,8,0" Click="RemoveBackground_Click" />
-                                    <Button Style="{StaticResource GhostButton}" Content="Choose…" Padding="14,7" Click="ChooseBackground_Click" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Background picture" />
-                                    <TextBlock x:Name="BackgroundDesc" Style="{StaticResource SettingDesc}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DockPanel>
-                            <DockPanel x:Name="BackgroundDimRow" Style="{StaticResource SettingRow}">
-                                <Border DockPanel.Dock="Right" Style="{StaticResource PillGroup}" VerticalAlignment="Center">
-                                    <StackPanel x:Name="DimPills" Orientation="Horizontal">
-                                        <RadioButton Style="{StaticResource Pill}" GroupName="BgDim" Tag="0" Content="None" Checked="BackgroundDim_Checked" />
-                                        <RadioButton Style="{StaticResource Pill}" GroupName="BgDim" Tag="25" Content="Light" Checked="BackgroundDim_Checked" />
-                                        <RadioButton Style="{StaticResource Pill}" GroupName="BgDim" Tag="45" Content="Medium" Checked="BackgroundDim_Checked" />
-                                        <RadioButton Style="{StaticResource Pill}" GroupName="BgDim" Tag="65" Content="Strong" Checked="BackgroundDim_Checked" />
-                                    </StackPanel>
-                                </Border>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Darken the picture" />
-                                    <TextBlock Style="{StaticResource SettingDesc}" Text="Makes cards and text easier to read on a busy picture." />
-                                </StackPanel>
-                            </DockPanel>
-                            </StackPanel>
                         </Border>
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="BOARD" />
@@ -653,6 +574,179 @@
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>
+
+                <!-- Customize page: controls on the left, a live preview that stays in view -->
+                <Grid x:Name="CustomizePanel" Grid.Row="2" Visibility="Collapsed" SizeChanged="CustomizePanel_SizeChanged">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition x:Name="PreviewColumn" Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition x:Name="PreviewRow" Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <ScrollViewer x:Name="CustomizeScroller" Grid.Row="1" VerticalScrollBarVisibility="Hidden"
+                                  HorizontalScrollBarVisibility="Disabled" Padding="30,4,24,24">
+                        <StackPanel MaxWidth="680" HorizontalAlignment="Stretch">
+
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="PRESETS" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Margin="0,12">
+                                    <TextBlock Style="{StaticResource SettingDesc}" TextWrapping="Wrap"
+                                               Text="Start from a ready-made look, then change any part of it below." />
+                                    <WrapPanel x:Name="PresetButtons" Margin="0,10,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="COLOURS" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <StackPanel x:Name="ColourRows" />
+                                    <Border Style="{StaticResource RowDivider}" />
+                                    <StackPanel Margin="0,12">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="Accent colour" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Text="Buttons, highlights, the selected item and glows." />
+                                        <WrapPanel Margin="0,12,0,0">
+                                            <WrapPanel x:Name="AccentSwatches" VerticalAlignment="Center" />
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                <TextBlock Text="Custom" Foreground="{DynamicResource SubTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                <TextBox x:Name="AccentHexBox" Width="104" Tag="#RRGGBB" Padding="10,6"
+                                                         KeyDown="AccentHexBox_KeyDown" LostFocus="AccentHexBox_LostFocus" />
+                                            </StackPanel>
+                                        </WrapPanel>
+                                        <local:ColorSpectrum x:Name="AccentSpectrum" HorizontalAlignment="Left" Margin="0,14,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="BACKGROUND" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <StackPanel x:Name="BackgroundRows" />
+
+                                    <!-- Picture -->
+                                    <StackPanel x:Name="PictureOptions">
+                                        <Border Style="{StaticResource RowDivider}" />
+                                        <DockPanel Style="{StaticResource SettingRow}">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button x:Name="RemoveBackgroundButton" Style="{StaticResource GhostButton}" Content="Remove" Padding="14,7"
+                                                        Margin="0,0,8,0" Click="RemoveBackground_Click" />
+                                                <Button Style="{StaticResource AccentButton}" Content="Choose…" Click="ChooseBackground_Click" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource SettingTitle}" Text="Picture" />
+                                                <TextBlock x:Name="BackgroundDesc" Style="{StaticResource SettingDesc}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <StackPanel x:Name="PictureDimRow" />
+                                    </StackPanel>
+
+                                    <!-- Transparent -->
+                                    <StackPanel x:Name="TransparentOptions">
+                                        <Border Style="{StaticResource RowDivider}" />
+                                        <StackPanel x:Name="TransparentRows" />
+                                        <Border x:Name="SeeThroughRestartRow" Margin="0,2,0,12" Padding="14,10" CornerRadius="10"
+                                                Background="{DynamicResource AccentSoftBrush}">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Restart now"
+                                                        VerticalAlignment="Center" Click="RestartForSeeThrough_Click" />
+                                                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"
+                                                           Text="See-through starts working after EDASH restarts." />
+                                            </DockPanel>
+                                        </Border>
+                                        <TextBlock x:Name="TransparencyTip" Style="{StaticResource SettingDesc}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="CARDS" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel x:Name="CardRows" />
+                            </Border>
+
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="ICONS" />
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel x:Name="IconRows" />
+                            </Border>
+
+                            <Button Style="{StaticResource GhostButton}" Content="Reset to the default look" HorizontalAlignment="Left"
+                                    Margin="0,18,0,0" Padding="14,7" Click="ResetLook_Click" />
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Live preview -->
+                    <Border x:Name="PreviewHost" Grid.Column="1" Grid.Row="1" Width="360" Margin="0,30,24,24" VerticalAlignment="Top">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="PREVIEW" Margin="4,0,0,8" />
+                            <Border CornerRadius="16" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" ClipToBounds="True"
+                                    Background="{DynamicResource BgBrush}" Height="300">
+                                <Grid Margin="16">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <!-- Page tabs and a button -->
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                        <Border Background="{DynamicResource TabCurrentBrush}" CornerRadius="9" Padding="12,4" Margin="0,0,6,0">
+                                            <TextBlock Text="Home" FontSize="12" Foreground="{DynamicResource TabCurrentTextBrush}" />
+                                        </Border>
+                                        <Border Background="{DynamicResource TabBrush}" BorderBrush="{DynamicResource TabBorderBrush}" BorderThickness="1"
+                                                CornerRadius="9" Padding="12,4">
+                                            <TextBlock Text="Games" FontSize="12" Foreground="{DynamicResource SubTextBrush}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <Grid Grid.Row="1">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="118" />
+                                        </Grid.ColumnDefinitions>
+                                        <!-- A group card with real icons -->
+                                        <Border Style="{StaticResource CardBorder}" Margin="0,0,10,0" VerticalAlignment="Top" Cursor="Arrow">
+                                            <StackPanel>
+                                                <TextBlock Text="Favourites" FontWeight="SemiBold" FontSize="12.5" Margin="2,0,0,10" />
+                                                <ItemsControl x:Name="PreviewTiles">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <UniformGrid Columns="3" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <StackPanel Margin="2,4,2,10">
+                                                                <Grid Width="{DynamicResource MiniIcon}" Height="{DynamicResource MiniIcon}" HorizontalAlignment="Center">
+                                                                    <Border Margin="{DynamicResource IconPlateMargin}" CornerRadius="{DynamicResource IconPlateRadius}"
+                                                                            Background="{DynamicResource IconPlateBrush}" BorderBrush="{DynamicResource IconPlateEdge}"
+                                                                            BorderThickness="{DynamicResource IconPlateEdgeWidth}" />
+                                                                    <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                                </Grid>
+                                                                <TextBlock Text="{Binding Name}" FontSize="{DynamicResource MiniLabelSize}" TextAlignment="Center"
+                                                                           Margin="{DynamicResource IconLabelGap}" Visibility="{DynamicResource TileLabelVisibility}"
+                                                                           TextTrimming="CharacterEllipsis" />
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </Border>
+                                        <!-- A small widget and a button -->
+                                        <StackPanel Grid.Column="1">
+                                            <Border Style="{StaticResource CardBorder}" Cursor="Arrow">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="PreviewClock" Text="9:41" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                                    <TextBlock Text="Clock" FontSize="11" Foreground="{DynamicResource SubTextBrush}" HorizontalAlignment="Center" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Button Style="{StaticResource AccentButton}" Content="Button" Margin="0,12,0,0" HorizontalAlignment="Stretch" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                            <TextBlock Style="{StaticResource SettingDesc}" TextWrapping="Wrap" Margin="4,10,0,0"
+                                       Text="Changes apply everywhere straight away." />
+                        </StackPanel>
+                    </Border>
+                </Grid>
 
                 <!-- Empty state -->
                 <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center"

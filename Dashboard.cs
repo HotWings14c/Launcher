@@ -124,6 +124,8 @@ public abstract class DashboardCard : INotifyPropertyChanged
 
     /// <summary>Card background tint from its color, or the theme color when none is set.</summary>
     public object TintBrush => Colors2.Tint(Layout.Color, 0x30);
+    /// <summary>The card has its own colour (otherwise it uses the card style from Customize).</summary>
+    public bool HasTint => Colors2.Parse(Layout.Color) != null;
     public object AccentBrush => Colors2.Solid(Layout.Color);
 
     public bool IsDropTarget { get => isDropTarget; set => Set(ref isDropTarget, value); }
@@ -144,6 +146,7 @@ public abstract class DashboardCard : INotifyPropertyChanged
     public void LookChanged()
     {
         OnPropertyChanged(nameof(TintBrush));
+        OnPropertyChanged(nameof(HasTint));
         OnPropertyChanged(nameof(AccentBrush));
         OnLookChanged();
     }

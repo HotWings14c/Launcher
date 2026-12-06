@@ -33,7 +33,7 @@
 
         <!-- Dashboard: a group shown as an island -->
         <DataTemplate DataType="{x:Type local:GroupIsland}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     MouseLeftButtonDown="Island_MouseLeftButtonDown">
@@ -90,6 +90,7 @@
                                                 </StackPanel.Style>
                                                 <Grid Width="{DynamicResource MiniIcon}" Height="{DynamicResource MiniIcon}"
                                                       Margin="0,0,0,6" HorizontalAlignment="Center">
+                                                    <Border Margin="{DynamicResource IconPlateMargin}" CornerRadius="{DynamicResource IconPlateRadius}" Background="{DynamicResource IconPlateBrush}" BorderBrush="{DynamicResource IconPlateEdge}" BorderThickness="{DynamicResource IconPlateEdgeWidth}" />
                                                     <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
                                                     <Border Width="14" Height="3" CornerRadius="1.5" Background="{DynamicResource AccentBrush}"
                                                             VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,-5"
@@ -109,7 +110,8 @@
                                                         </TextBlock.Style>
                                                     </TextBlock>
                                                 </Grid>
-                                                <TextBlock Text="{Binding Name}" FontSize="11.5" TextAlignment="Center"
+                                                <TextBlock Text="{Binding Name}" FontSize="{DynamicResource MiniLabelSize}" TextAlignment="Center"
+                                                           Margin="{DynamicResource IconLabelGap}" Visibility="{DynamicResource TileLabelVisibility}"
                                                            TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
                                         </Button>
@@ -155,7 +157,7 @@
         <!-- Dashboard: a single program placed on the board by itself. Click to open, drag to move,
              drop it on a group to put it in that group. -->
         <DataTemplate DataType="{x:Type local:AppCard}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening" Cursor="Hand" ToolTip="{Binding App.Name}"
                     PreviewMouseLeftButtonDown="Card_PreviewMouseLeftButtonDown" PreviewMouseMove="Card_PreviewMouseMove"
                     PreviewMouseLeftButtonUp="Card_PreviewMouseLeftButtonUp" LostMouseCapture="Card_LostMouseCapture">
@@ -166,6 +168,7 @@
                 <Grid Height="{Binding ContentHeight}" Background="Transparent">
                     <StackPanel VerticalAlignment="Center">
                         <Grid Width="{DynamicResource MiniIcon}" Height="{DynamicResource MiniIcon}" HorizontalAlignment="Center">
+                            <Border Margin="{DynamicResource IconPlateMargin}" CornerRadius="{DynamicResource IconPlateRadius}" Background="{DynamicResource IconPlateBrush}" BorderBrush="{DynamicResource IconPlateEdge}" BorderThickness="{DynamicResource IconPlateEdgeWidth}" />
                             <Image Source="{Binding App.Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
                             <Border Width="16" Height="3" CornerRadius="1.5" Background="{DynamicResource AccentBrush}"
                                     VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,-7"
@@ -184,7 +187,7 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Grid>
-                        <TextBlock Text="{Binding App.Name}" Margin="0,10,0,0" FontSize="12" TextAlignment="Center"
+                        <TextBlock Text="{Binding App.Name}" Margin="0,10,0,0" FontSize="{DynamicResource TileLabelSize}" TextAlignment="Center" Visibility="{DynamicResource TileLabelVisibility}"
                                    TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="34" />
                     </StackPanel>
                 </Grid>
@@ -192,7 +195,7 @@
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type local:ClockWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll" ToolTip="Drag to move"
@@ -221,7 +224,7 @@
 
         <!-- Dashboard: media widget -->
         <DataTemplate DataType="{x:Type local:MediaWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll" ToolTip="Drag to move"
@@ -274,7 +277,7 @@
 
         <!-- Dashboard: hardware monitor -->
         <DataTemplate DataType="{x:Type local:HardwareWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll" ToolTip="Drag to move"
@@ -389,7 +392,7 @@
 
         <!-- Dashboard: weather -->
         <DataTemplate DataType="{x:Type local:WeatherWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll"
@@ -446,7 +449,7 @@
 
         <!-- Dashboard: notes -->
         <DataTemplate DataType="{x:Type local:NotesWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll"
@@ -469,7 +472,7 @@
 
         <!-- Dashboard: to-do list -->
         <DataTemplate DataType="{x:Type local:TodoWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll"
@@ -510,7 +513,7 @@
 
         <!-- Dashboard: disk space -->
         <DataTemplate DataType="{x:Type local:DiskWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll"
@@ -547,7 +550,7 @@
 
         <!-- Dashboard: network speed -->
         <DataTemplate DataType="{x:Type local:NetworkWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll"
@@ -584,7 +587,7 @@
 
         <!-- Dashboard: volume mixer -->
         <DataTemplate DataType="{x:Type local:MixerWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll"
@@ -633,7 +636,7 @@
 
         <!-- Dashboard: calendar -->
         <DataTemplate DataType="{x:Type local:CalendarWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll"
@@ -700,7 +703,7 @@
 
         <!-- Dashboard: countdown timer -->
         <DataTemplate DataType="{x:Type local:TimerWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll"
@@ -756,7 +759,7 @@
 
         <!-- Dashboard: clipboard history -->
         <DataTemplate DataType="{x:Type local:ClipboardWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll"
@@ -814,7 +817,7 @@
 
         <!-- Dashboard: Steam friends online -->
         <DataTemplate DataType="{x:Type local:SteamWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll"
@@ -889,7 +892,7 @@
 
         <!-- Dashboard: most visited websites -->
         <DataTemplate DataType="{x:Type local:SitesWidget}">
-            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}" Background="{Binding TintBrush}"
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
                     ContextMenuOpening="Card_ContextMenuOpening"
                     AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
                     Cursor="SizeAll"
@@ -922,7 +925,8 @@
                                                 <StackPanel VerticalAlignment="Center" Margin="4,2">
                                                     <Grid Width="{DynamicResource MiniIcon}" Height="{DynamicResource MiniIcon}"
                                                           Margin="0,0,0,6" HorizontalAlignment="Center">
-                                                        <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                        <Border Margin="{DynamicResource IconPlateMargin}" CornerRadius="{DynamicResource IconPlateRadius}" Background="{DynamicResource IconPlateBrush}" BorderBrush="{DynamicResource IconPlateEdge}" BorderThickness="{DynamicResource IconPlateEdgeWidth}" />
+                                                    <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
                                                         <TextBlock Text="&#xE774;" FontFamily="{StaticResource IconFont}" FontSize="16"
                                                                    Foreground="{DynamicResource AccentHoverBrush}"
                                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -938,7 +942,8 @@
                                                             </TextBlock.Style>
                                                         </TextBlock>
                                                     </Grid>
-                                                    <TextBlock Text="{Binding Name}" FontSize="11.5" TextAlignment="Center"
+                                                    <TextBlock Text="{Binding Name}" FontSize="{DynamicResource MiniLabelSize}" TextAlignment="Center"
+                                                               Margin="{DynamicResource IconLabelGap}" Visibility="{DynamicResource TileLabelVisibility}"
                                                                TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
                                             </Button>

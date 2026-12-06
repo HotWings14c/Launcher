@@ -22,6 +22,7 @@
     <SolidColorBrush x:Key="CardEdgeBrush" Color="#2A2D38" />
     <SolidColorBrush x:Key="AccentFillBrush" Color="#7C5CFF" />
     <SolidColorBrush x:Key="OnAccentBrush" Color="White" />
+    <SolidColorBrush x:Key="OnFillBrush" Color="White" />
     <CornerRadius x:Key="CardRadius">14</CornerRadius>
     <SolidColorBrush x:Key="SidebarBrush" Color="#16171D" />
     <SolidColorBrush x:Key="TabBrush" Color="Transparent" />
@@ -54,7 +55,7 @@
     <!-- ============ Buttons ============ -->
     <Style x:Key="AccentButton" TargetType="Button">
         <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource OnFillBrush}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="16,9" />
@@ -314,6 +315,10 @@
         <Setter Property="BorderBrush" Value="{DynamicResource CardEdgeBrush}" />
         <Setter Property="Effect" Value="{DynamicResource CardEffect}" />
         <Style.Triggers>
+            <!-- A card given its own colour uses it; the others use the card style from Customize -->
+            <DataTrigger Binding="{Binding HasTint}" Value="True">
+                <Setter Property="Background" Value="{Binding TintBrush}" />
+            </DataTrigger>
             <Trigger Property="IsMouseOver" Value="True">
                 <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
             </Trigger>

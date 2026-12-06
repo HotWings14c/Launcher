@@ -2,7 +2,7 @@ using System.ComponentModel;
 
 namespace Launcher;
 
-public enum NavKind { All, Favorites, Recent, Category, Settings }
+public enum NavKind { All, Favorites, Recent, Category, Settings, Customize }
 
 /// <summary>An entry in the sidebar.</summary>
 public class NavItem : INotifyPropertyChanged

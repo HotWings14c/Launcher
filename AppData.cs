@@ -47,6 +47,45 @@ public class AppSettings
     /// <summary>Lets the browser "Add to Launcher" button (launcher:// links) reach the Launcher.</summary>
     public bool BrowserButton { get; set; } = true;
     public DateTime? LastBackup { get; set; }
+
+    // ----- Look (Customize page). Each part is independent of the others.
+    /// <summary>Bumped when the look settings change shape, so older settings are converted once.</summary>
+    public int LookVersion { get; set; }
+    /// <summary>Colours of text, sidebar and menus: Dark, Midnight or Light.</summary>
+    public string ColorScheme { get; set; } = "Dark";
+    /// <summary>Behind the board: Color, Glow, Holo, Picture or Transparent.</summary>
+    public string BackgroundStyle { get; set; } = "Color";
+    /// <summary>Group and widget cards: Flat, Glass, Liquid or Frosted.</summary>
+    public string CardStyle { get; set; } = "Flat";
+    /// <summary>Card corner radius in pixels.</summary>
+    public int CardCorners { get; set; } = 14;
+    /// <summary>How see-through cards are, 0–75 percent.</summary>
+    public int CardSeeThrough { get; set; }
+    /// <summary>A soft glow around cards.</summary>
+    public bool CardGlow { get; set; }
+    /// <summary>What sits behind each icon: None, Square, Circle or Bubble.</summary>
+    public string IconStyle { get; set; } = "None";
+    public bool IconLabels { get; set; } = true;
+    /// <summary>Small, Normal or Large.</summary>
+    public string LabelSize { get; set; } = "Normal";
+
+    /// <summary>Turns the old single "Theme" setting into the separate look settings (once).</summary>
+    public void UpgradeLook()
+    {
+        if (LookVersion >= 2) return;
+        (ColorScheme, BackgroundStyle, CardStyle, CardCorners, CardGlow) = Theme switch
+        {
+            "Midnight" => ("Midnight", "Color", "Flat", 14, false),
+            "Light" => ("Light", "Color", "Flat", 14, false),
+            "Glass" => ("Dark", "Glow", "Glass", 14, false),
+            "Liquid" => ("Dark", "Holo", "Liquid", 22, true),
+            "Clear" => ("Dark", "Transparent", "Frosted", 14, false),
+            _ => ("Dark", "Color", "Flat", 14, false)
+        };
+        // A background picture used to sit on top of any theme except Clear.
+        if (BackgroundImage.Length > 0 && BackgroundStyle != "Transparent") BackgroundStyle = "Picture";
+        LookVersion = 2;
+    }
 }
 
 public class AppData

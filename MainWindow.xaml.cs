@@ -41,8 +41,9 @@ public partial class MainWindow : Window, IDashboardHost
     public MainWindow()
     {
         data = Storage.Load();
+        data.Settings.UpgradeLook();
         // See-through (no blur) needs a layered window, which Windows only allows before the window first appears.
-        if (data.Settings.Theme == "Clear" && !data.Settings.ClearBlur)
+        if (data.Settings.BackgroundStyle == "Transparent" && !data.Settings.ClearBlur)
         {
             WindowStyle = WindowStyle.None; // must already be None before turning transparency on
             AllowsTransparency = true;
@@ -78,7 +79,11 @@ public partial class MainWindow : Window, IDashboardHost
         navItems.Add(new NavItem { Kind = NavKind.Recent, Name = "Recent", Glyph = "" });
         NavList.ItemsSource = navItems;
         CategoryList.ItemsSource = categoryItems;
-        BottomNav.ItemsSource = new[] { new NavItem { Kind = NavKind.Settings, Name = "Settings", Glyph = "\uE713" } };
+        BottomNav.ItemsSource = new[]
+        {
+            new NavItem { Kind = NavKind.Customize, Name = "Customize", Glyph = "\uE771" },
+            new NavItem { Kind = NavKind.Settings, Name = "Settings", Glyph = "\uE713" }
+        };
 
         foreach (var (name, hex) in ThemeManager.Accents)
         {
@@ -109,6 +114,7 @@ public partial class MainWindow : Window, IDashboardHost
         (data.Settings.TileSize switch { "S" => SizeS, "L" => SizeL, _ => SizeM }).IsChecked = true;
 
         InitAccentSpectrum();
+        BuildCustomizePage();
         InitDashboard();
         InitUpdates();
         InitDropOverlay();
@@ -165,8 +171,10 @@ public partial class MainWindow : Window, IDashboardHost
         var shown = boardMode ? apps.Count : view.Count;
         ViewCount.Text = shown == 1 ? "1 program" : $"{shown} programs";
 
-        var onSettings = current?.Kind == NavKind.Settings;
-        SettingsPanel.Visibility = onSettings ? Visibility.Visible : Visibility.Collapsed;
+        var onCustomize = current?.Kind == NavKind.Customize;
+        var onSettings = current?.Kind == NavKind.Settings || onCustomize;
+        SettingsPanel.Visibility = current?.Kind == NavKind.Settings ? Visibility.Visible : Visibility.Collapsed;
+        CustomizePanel.Visibility = onCustomize ? Visibility.Visible : Visibility.Collapsed;
         TilesScroller.Visibility = onSettings || boardMode ? Visibility.Collapsed : Visibility.Visible;
         Board.Visibility = boardMode && !onSettings ? Visibility.Visible : Visibility.Collapsed;
         BoardTools.Visibility = boardMode && !onSettings ? Visibility.Visible : Visibility.Collapsed;
@@ -250,10 +258,11 @@ public partial class MainWindow : Window, IDashboardHost
         syncingSelection = false;
 
         current = item;
-        if (item.Kind == NavKind.Settings)
+        if (item.Kind is NavKind.Settings or NavKind.Customize)
         {
             if (SearchBox.Text.Length > 0) SearchBox.Clear();
-            LoadSettingsPage();
+            if (item.Kind == NavKind.Settings) LoadSettingsPage();
+            else LoadCustomizePage();
         }
         Refresh();
     }
@@ -2059,7 +2068,9 @@ public partial class MainWindow : Window, IDashboardHost
     public void ExitApp()
     {
         exiting = true;
-        updates.ApplyAfterExit(); // installs a downloaded update once we've quit
+        // Installs a downloaded update once we've quit. If we're restarting, the updater does the restart.
+        if (updates.ApplyAfterExit(restart: App.RestartAfterExit)) App.RestartAfterExit = false;
+        Log.Info($"Exiting (restart: {App.RestartAfterExit})");
         CloseDisplayWindow();
         Close();
         System.Windows.Application.Current.Shutdown();
@@ -2101,13 +2112,6 @@ public partial class MainWindow : Window, IDashboardHost
             : "Another program is already using these keys. Choose different ones.";
         (s.HotkeyOpens == "Search" ? HotkeyOpensSearch : HotkeyOpensWindow).IsChecked = true;
 
-        var hasPicture = s.BackgroundImage.Length > 0 && File.Exists(s.BackgroundImage);
-        BackgroundDesc.Text = hasPicture ? "Your picture is shown behind the board." : "Show your own picture behind the board instead of the theme color.";
-        RemoveBackgroundButton.Visibility = hasPicture ? Visibility.Visible : Visibility.Collapsed;
-        BackgroundDimRow.Visibility = hasPicture ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var pill in DimPills.Children.OfType<RadioButton>())
-            pill.IsChecked = int.TryParse(pill.Tag as string, out var d) && d == NearestDim(s.BackgroundDim);
-
         AutoBackupSwitch.IsChecked = s.AutoBackup;
         foreach (var pill in EnginePills.Children.OfType<RadioButton>()) pill.IsChecked = (pill.Tag as string) == s.SearchEngine;
         BrowserButtonSwitch.IsChecked = s.BrowserButton;
@@ -2117,20 +2121,6 @@ public partial class MainWindow : Window, IDashboardHost
             : $"Add bookmarked sites as tiles. Found: {string.Join(", ", browsers.Select(b => b.Name))}.";
         BackupDesc.Text = $"Keeps the last 20 copies in {Backup.Folder}. With OneDrive they follow you to a new PC.";
         LastBackupText.Text = s.LastBackup is { } lb ? $"Last backup: {lb:g}" : "No backups yet.";
-
-        (s.Theme switch { "Midnight" => ThemeMidnight, "Light" => ThemeLight, "Glass" => ThemeGlass, "Liquid" => ThemeLiquid, "Clear" => ThemeClear, _ => ThemeDark }).IsChecked = true;
-        ClearOptions.Visibility = s.Theme == "Clear" ? Visibility.Visible : Visibility.Collapsed;
-        (s.ClearBlur ? ClearFrosted : ClearSeeThrough).IsChecked = true;
-        ClearStyleDesc.Text = s.ClearBlur
-            ? "Frosted blurs your desktop behind the window, like the Windows 11 Start menu."
-            : seeThroughWindow ? "See-through shows your desktop exactly as it is."
-            : "See-through shows your desktop exactly as it is. It starts working after EDASH restarts.";
-        foreach (var pill in ClearTintPills.Children.OfType<RadioButton>())
-            pill.IsChecked = int.TryParse(pill.Tag as string, out var t) && t == NearestDim(s.ClearTint);
-        foreach (var swatch in AccentSwatches.Children.OfType<RadioButton>())
-            swatch.IsChecked = string.Equals(swatch.Tag as string, s.Accent, StringComparison.OrdinalIgnoreCase);
-        AccentHexBox.Text = s.Accent;
-        if (ThemeManager.TryParse(s.Accent, out var accentColor)) AccentSpectrum.SetColor(accentColor);
 
         DataPathText.Text = Storage.Folder;
         VersionText.Text = $"EDASH {updates.Version}  ·  .NET {Environment.Version.ToString(2)}";
@@ -2304,31 +2294,9 @@ public partial class MainWindow : Window, IDashboardHost
         LoadSettingsPage();
     }
 
-    void Theme_Checked(object sender, RoutedEventArgs e)
-    {
-        if (loadingSettings || sender is not RadioButton { Tag: string theme }) return;
-        var leavingGlass = data.Settings.Theme == "Glass";
-        data.Settings.Theme = theme;
-
-        // Glass comes with its warm orange accent; going back restores the accent used before.
-        if (theme == "Glass" && !leavingGlass)
-        {
-            data.Settings.AccentBeforeGlass = data.Settings.Accent;
-            data.Settings.Accent = ThemeManager.GlassAccent;
-        }
-        else if (leavingGlass && theme != "Glass" && data.Settings.AccentBeforeGlass is { Length: > 0 } previous
-                 && data.Settings.Accent == ThemeManager.GlassAccent)
-            data.Settings.Accent = previous;
-
-        ApplyLook();
-        Save();
-        LoadSettingsPage();
-        OfferSeeThroughRestart();
-    }
-
     void Accent_Checked(object sender, RoutedEventArgs e)
     {
-        if (loadingSettings || sender is not RadioButton { Tag: string hex }) return;
+        if (loadingCustomize || sender is not RadioButton { Tag: string hex }) return;
         SetAccent(hex);
     }
 
@@ -2343,7 +2311,7 @@ public partial class MainWindow : Window, IDashboardHost
 
     void ApplyCustomAccent()
     {
-        if (loadingSettings) return;
+        if (loadingCustomize) return;
         var text = AccentHexBox.Text.Trim();
         if (string.Equals(text, data.Settings.Accent, StringComparison.OrdinalIgnoreCase)) return;
         if (!ThemeManager.TryParse(text, out var color))
@@ -2391,7 +2359,7 @@ public partial class MainWindow : Window, IDashboardHost
         data.Settings.Accent = hex;
         ApplyLook();
         Save();
-        LoadSettingsPage();
+        LoadCustomizePage();
     }
 
     // ----- look: theme, accent and background picture
@@ -2399,8 +2367,8 @@ public partial class MainWindow : Window, IDashboardHost
     void ApplyLook()
     {
         var s = data.Settings;
-        ThemeManager.Apply(s.Theme, s.Accent);
-        if (s.Theme == "Clear")
+        ThemeManager.Apply(s);
+        if (s.BackgroundStyle == "Transparent")
         {
             // A dark tint over whatever shows through. Never fully clear: Windows lets clicks fall through
             // completely transparent pixels of a see-through window.
@@ -2409,7 +2377,8 @@ public partial class MainWindow : Window, IDashboardHost
             tint.Freeze();
             System.Windows.Application.Current.Resources["BgBrush"] = tint;
         }
-        else if (s.BackgroundImage.Length > 0 && BackgroundPicture.Make(s.BackgroundImage, s.BackgroundDim) is { } picture)
+        else if (s.BackgroundStyle == "Picture" && s.BackgroundImage.Length > 0
+                 && BackgroundPicture.Make(s.BackgroundImage, s.BackgroundDim) is { } picture)
             System.Windows.Application.Current.Resources["BgBrush"] = picture;
         UpdateBackdrop();
     }
@@ -2436,8 +2405,19 @@ public partial class MainWindow : Window, IDashboardHost
     void UpdateBackdrop()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero || seeThroughWindow || HwndSource.FromHwnd(hwnd) is not { CompositionTarget: { } target }) return;
-        var frosted = data.Settings.Theme == "Clear" && data.Settings.ClearBlur;
+        if (hwnd == IntPtr.Zero || HwndSource.FromHwnd(hwnd) is not { CompositionTarget: { } target }) return;
+        if (seeThroughWindow)
+        {
+            // See-through draws its own transparency. Remove any backdrop another app (like Mica For Everyone,
+            // which adds Mica or blur to every window) has put behind it, or it shows as black or blurred.
+            int noBackdrop = 1;
+            DwmSetWindowAttribute(hwnd, 38, ref noBackdrop, sizeof(int));
+            SetBlurBehind(hwnd, false);
+            var noFrame = new Margins();
+            DwmExtendFrameIntoClientArea(hwnd, ref noFrame);
+            return;
+        }
+        var frosted = data.Settings.BackgroundStyle == "Transparent" && data.Settings.ClearBlur;
         var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
 
         if (frosted)
@@ -2463,6 +2443,22 @@ public partial class MainWindow : Window, IDashboardHost
         }
     }
 
+    DispatcherTimer? backdropTimer;
+    int backdropPasses;
+
+    /// <summary>Re-applies the backdrop a few times over the next couple of seconds (other apps restyle with a delay).</summary>
+    void ReassertBackdropSoon()
+    {
+        if (data.Settings.BackgroundStyle != "Transparent" && !seeThroughWindow) return;
+        backdropPasses = 0;
+        backdropTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) =>
+        {
+            UpdateBackdrop();
+            if (++backdropPasses >= 5) backdropTimer!.Stop();
+        }, Dispatcher);
+        backdropTimer.Start();
+    }
+
     static void SetBlurBehind(IntPtr hwnd, bool on)
     {
         var policy = new AccentPolicy { State = on ? 3 : 0 }; // ACCENT_ENABLE_BLURBEHIND / DISABLED
@@ -2477,35 +2473,6 @@ public partial class MainWindow : Window, IDashboardHost
         finally { Marshal.FreeHGlobal(ptr); }
     }
 
-    void ClearStyle_Checked(object sender, RoutedEventArgs e)
-    {
-        if (loadingSettings || sender is not RadioButton { Tag: string style }) return;
-        data.Settings.ClearBlur = style == "blur";
-        ApplyLook();
-        Save();
-        LoadSettingsPage();
-        OfferSeeThroughRestart();
-    }
-
-    void ClearTint_Checked(object sender, RoutedEventArgs e)
-    {
-        if (loadingSettings || sender is not RadioButton { Tag: string tag } || !int.TryParse(tag, out var tint)) return;
-        data.Settings.ClearTint = tint;
-        ApplyLook();
-        Save();
-    }
-
-    /// <summary>See-through only takes effect after a restart; offer one when it's needed.</summary>
-    void OfferSeeThroughRestart()
-    {
-        var wantSeeThrough = data.Settings.Theme == "Clear" && !data.Settings.ClearBlur;
-        if (wantSeeThrough && !seeThroughWindow)
-            ShowToast("See-through needs a quick restart of EDASH.", "Restart now", () =>
-            {
-                App.RestartAfterExit = true;
-                ExitApp();
-            });
-    }
 
     static int NearestDim(int dim) => new[] { 0, 25, 45, 65 }.OrderBy(d => Math.Abs(d - dim)).First();
 
@@ -2534,27 +2501,22 @@ public partial class MainWindow : Window, IDashboardHost
             Log.Error("Background picture", ex);
             ShowToast("Couldn't use that picture: " + ex.Message);
         }
+        if (data.Settings.BackgroundImage.Length > 0) data.Settings.BackgroundStyle = "Picture";
         ApplyLook();
         Save();
-        LoadSettingsPage();
+        LoadCustomizePage();
     }
 
     void RemoveBackground_Click(object sender, RoutedEventArgs e)
     {
         BackgroundPicture.Remove();
         data.Settings.BackgroundImage = "";
+        if (data.Settings.BackgroundStyle == "Picture") data.Settings.BackgroundStyle = "Color";
         ApplyLook();
         Save();
-        LoadSettingsPage();
+        LoadCustomizePage();
     }
 
-    void BackgroundDim_Checked(object sender, RoutedEventArgs e)
-    {
-        if (loadingSettings || sender is not RadioButton { Tag: string tag } || !int.TryParse(tag, out var dim)) return;
-        data.Settings.BackgroundDim = dim;
-        ApplyLook();
-        Save();
-    }
 
     void HotkeyOpens_Checked(object sender, RoutedEventArgs e)
     {
@@ -2669,7 +2631,7 @@ public partial class MainWindow : Window, IDashboardHost
                 $"Programs: {apps.Count} ({apps.Count(a => a.IsMissing)} missing, {apps.Count(a => a.HasShortcut)} with shortcuts)",
                 $"Groups: {data.Categories.Count}  Pages: {data.Pages.Count}",
                 $"Widgets: {string.Join(", ", data.Widgets.GroupBy(w => w.Type).Select(g => $"{g.Key} x{g.Count()}"))}",
-                $"Theme: {s.Theme} {s.Accent}  Background picture: {(s.BackgroundImage.Length > 0 ? "yes" : "no")}",
+                $"Look: {s.ColorScheme}, background {s.BackgroundStyle}{(s.BackgroundStyle == "Transparent" ? (s.ClearBlur ? " (frosted" : " (see-through") + $", darken {s.ClearTint}%)" : "")}, cards {s.CardStyle} r{s.CardCorners} see-through {s.CardSeeThrough}% glow {s.CardGlow}, icons {s.IconStyle} {s.TileSize} labels {s.IconLabels}, accent {s.Accent}",
                 $"Hotkey: {(s.HotkeyEnabled ? HotkeyText : "off")} ({(hotkeyRegistered ? "working" : "not registered")}), opens {s.HotkeyOpens}",
                 $"Second screen: {(s.DisplayEnabled ? "on" : "off")}  Locked: {s.LockLayout}  Start with Windows: {StartupManager.IsEnabled}",
                 $"Installed: {updates.IsInstalled}  Update status: {updates.Status}"
@@ -2727,6 +2689,11 @@ public partial class MainWindow : Window, IDashboardHost
         // Rounded corners on Windows 11 (ignored on Windows 10).
         int round = 2; // DWMWCP_ROUND
         DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
+        // Apps that restyle every window (Mica For Everyone and the like) act when a window appears or is focused,
+        // so put our own backdrop back just after they do.
+        Activated += (_, _) => ReassertBackdropSoon();
+        IsVisibleChanged += (_, _) => { if (IsVisible) ReassertBackdropSoon(); };
+        ReassertBackdropSoon();
         UpdateBackdrop(); // Clear theme (frosted)
 
         // Global hotkey (Alt+Shift+Space unless changed) shows or hides the Launcher from anywhere.

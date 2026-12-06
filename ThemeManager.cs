@@ -7,16 +7,11 @@ namespace Launcher;
 /// <summary>Switches the color scheme and accent color while the app is running.</summary>
 public static class ThemeManager
 {
-    public static readonly string[] Themes = { "Dark", "Midnight", "Light", "Glass", "Liquid", "Clear" };
-
-    /// <summary>The accent the Glass theme starts with (a warm orange).</summary>
-    public const string GlassAccent = "#FF6A1F";
-
-    /// <summary>Accent presets shown as swatches in Settings.</summary>
+    /// <summary>Accent presets shown as swatches.</summary>
     public static readonly (string Name, string Hex)[] Accents =
     {
         ("Violet", "#7C5CFF"), ("Blue", "#3B82F6"), ("Teal", "#14B8A6"), ("Green", "#22C55E"),
-        ("Amber", "#F59E0B"), ("Orange", "#F97316"), ("Ember", GlassAccent), ("Pink", "#EC4899"), ("Red", "#EF4444")
+        ("Amber", "#F59E0B"), ("Orange", "#F97316"), ("Ember", "#FF6A1F"), ("Pink", "#EC4899"), ("Red", "#EF4444")
     };
 
     // Bg, Sidebar, Surface, SurfaceHover, Input, Line, Text, SubText, NavHover, Menu, Popup, Thumb, ThumbHover, SwitchOff, Knob
@@ -28,16 +23,10 @@ public static class ThemeManager
                                "#15161B", "#121318", "#16171C", "#2A2C35", "#3A3D4A", "#2A2C35", "#8A8EA3" },
         ["Light"] = new[] { "#ECEEF3", "#F7F8FB", "#FFFFFF", "#F1F3F8", "#F4F5F8", "#D5D8E1", "#15171D", "#555A6B",
                             "#E6E8EF", "#FFFFFF", "#FFFFFF", "#BFC3CE", "#9EA3B1", "#AEB2BF", "#555A6B" },
-        // Frosted glass: see-through cards with thin light edges over a warm, blurred glow (BgBrush is drawn below).
-        ["Glass"] = new[] { "#0E0E11", "#F5141418", "#14FFFFFF", "#24FFFFFF", "#12FFFFFF", "#26FFFFFF", "#F4F2EF", "#A8A29C",
-                            "#16FFFFFF", "#F21B1B20", "#F21E1E23", "#33FFFFFF", "#55FFFFFF", "#38FFFFFF", "#E4E1DC" },
-        // Clear: the window itself is see-through (the desktop shows behind it); cards stay dark enough to read.
-        ["Clear"] = new[] { "#00000000", "#F2141418", "#D2121216", "#DE1C1C22", "#22FFFFFF", "#30FFFFFF", "#F6F6F8", "#B8B8C2",
-                            "#1CFFFFFF", "#F21B1B20", "#F21E1E23", "#40FFFFFF", "#66FFFFFF", "#3AFFFFFF", "#E8E8EC" },
-        // 3D liquid glass: glossy see-through cards with bright rims over a deep holographic glow.
-        ["Liquid"] = new[] { "#0A0B1C", "#F0101227", "#18FFFFFF", "#28FFFFFF", "#14FFFFFF", "#30FFFFFF", "#F3F4FF", "#A3AAD0",
-                             "#1AFFFFFF", "#F2131531", "#F2161936", "#40FFFFFF", "#66FFFFFF", "#3AFFFFFF", "#E8EAFF" },
     };
+
+    /// <summary>Glow, Holo and Transparent backgrounds are dark, so they need a dark colour scheme.</summary>
+    public static bool NeedsDark(string background) => background is "Glow" or "Holo" or "Transparent";
 
     static readonly string[] Keys =
     {
@@ -56,73 +45,176 @@ public static class ThemeManager
         catch { return false; }
     }
 
-    public static void Apply(string theme, string accentHex)
+    /// <summary>
+    /// Builds every colour, brush and shape the app uses from the look settings. Each part is independent:
+    /// the colour scheme sets text and menus, the background sets what's behind the board, the card style
+    /// and shape set the group and widget cards, and the icon style sets what sits behind each icon.
+    /// A Picture or Transparent background is drawn by the main window on top of this.
+    /// </summary>
+    public static void Apply(AppSettings s)
     {
         var res = System.Windows.Application.Current.Resources;
-        if (!Palettes.TryGetValue(theme, out var palette)) palette = Palettes["Dark"];
+        var scheme = NeedsDark(s.BackgroundStyle) && s.ColorScheme == "Light" ? "Dark" : s.ColorScheme;
+        if (!Palettes.TryGetValue(scheme, out var palette)) palette = Palettes["Dark"];
+        var light = scheme == "Light";
 
         for (int i = 0; i < Keys.Length; i++)
             res[Keys[i]] = Frozen(new SolidColorBrush((Color)ColorConverter.ConvertFromString(palette[i])));
-        if (!TryParse(accentHex, out var accent)) TryParse("#7C5CFF", out accent);
+        if (!TryParse(s.Accent, out var accent)) TryParse("#7C5CFF", out accent);
 
-        if (theme == "Glass")
+        // ----- background
+        var fancyBackground = s.BackgroundStyle != "Color";
+        if (s.BackgroundStyle == "Glow") res["BgBrush"] = GlassBackdrop(accent);
+        else if (s.BackgroundStyle == "Holo") res["BgBrush"] = LiquidBackdrop(accent);
+        if (fancyBackground && !light)
         {
-            res["BgBrush"] = GlassBackdrop(accent);
-            // Frosted cards: a touch brighter at the top-left, like light catching the glass.
-            res["SurfaceBrush"] = Frozen(new LinearGradientBrush(Color.FromArgb(0x2A, 255, 255, 255),
-                Color.FromArgb(0x0E, 255, 255, 255), new Point(0, 0), new Point(1, 1)));
-            res["SurfaceHoverBrush"] = Frozen(new LinearGradientBrush(Color.FromArgb(0x36, 255, 255, 255),
-                Color.FromArgb(0x18, 255, 255, 255), new Point(0, 0), new Point(1, 1)));
+            // Menus and the sidebar float over the background, so let a little of it through.
+            res["SidebarBrush"] = Solid("#F2141418");
+            res["MenuBrush"] = Solid("#F21B1B20");
+            res["PopupBrush"] = Solid("#F21E1E23");
         }
 
-        var liquid = theme == "Liquid";
-        if (liquid)
+        // ----- cards
+        var glassy = s.CardStyle != "Flat";
+        Brush surface, hover;
+        switch (s.CardStyle)
         {
-            res["BgBrush"] = LiquidBackdrop(accent);
-            // Glossy glass: bright at the top like a reflection, clear in the middle, a little of the accent at the bottom.
-            res["SurfaceBrush"] = Frozen(new LinearGradientBrush(new GradientStopCollection
-            {
-                new GradientStop(Color.FromArgb(0x30, 255, 255, 255), 0),
-                new GradientStop(Color.FromArgb(0x12, 255, 255, 255), 0.45),
-                new GradientStop(Color.FromArgb(0x0C, 255, 255, 255), 0.7),
-                new GradientStop(Color.FromArgb(0x22, accent.R, accent.G, accent.B), 1)
-            }, new Point(0, 0), new Point(0.3, 1)));
-            res["SurfaceHoverBrush"] = Frozen(new LinearGradientBrush(new GradientStopCollection
-            {
-                new GradientStop(Color.FromArgb(0x40, 255, 255, 255), 0),
-                new GradientStop(Color.FromArgb(0x1C, 255, 255, 255), 0.5),
-                new GradientStop(Color.FromArgb(0x30, accent.R, accent.G, accent.B), 1)
-            }, new Point(0, 0), new Point(0.3, 1)));
+            case "Glass":
+                // Frosted glass: a touch brighter at the top-left, like light catching it.
+                (surface, hover) = light
+                    ? (Gradient(Color.FromArgb(0xE6, 255, 255, 255), Color.FromArgb(0xB0, 255, 255, 255)),
+                       Gradient(Color.FromArgb(0xF5, 255, 255, 255), Color.FromArgb(0xCC, 255, 255, 255)))
+                    : (Gradient(Color.FromArgb(0x2A, 255, 255, 255), Color.FromArgb(0x0E, 255, 255, 255)),
+                       Gradient(Color.FromArgb(0x36, 255, 255, 255), Color.FromArgb(0x18, 255, 255, 255)));
+                break;
+            case "Liquid":
+                // Glossy: bright at the top like a reflection, clear in the middle, a little accent at the bottom.
+                var top = light ? (byte)0xF0 : (byte)0x30;
+                var mid = light ? (byte)0xC4 : (byte)0x12;
+                surface = Frozen(new LinearGradientBrush(new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(top, 255, 255, 255), 0),
+                    new GradientStop(Color.FromArgb(mid, 255, 255, 255), 0.45),
+                    new GradientStop(Color.FromArgb((byte)(mid * 0.7), 255, 255, 255), 0.7),
+                    new GradientStop(Color.FromArgb(0x22, accent.R, accent.G, accent.B), 1)
+                }, new Point(0, 0), new Point(0.3, 1)));
+                hover = Frozen(new LinearGradientBrush(new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb((byte)Math.Min(255, top + 0x10), 255, 255, 255), 0),
+                    new GradientStop(Color.FromArgb((byte)(mid + 0x0A), 255, 255, 255), 0.5),
+                    new GradientStop(Color.FromArgb(0x30, accent.R, accent.G, accent.B), 1)
+                }, new Point(0, 0), new Point(0.3, 1)));
+                break;
+            case "Frosted":
+                // Mostly solid, so text stays readable over a busy background or desktop.
+                (surface, hover) = light ? (Solid("#E6FFFFFF"), Solid("#F2FFFFFF")) : (Solid("#D2121216"), Solid("#DE1C1C22"));
+                break;
+            default:
+                (surface, hover) = ((Brush)res["SurfaceBrush"], (Brush)res["SurfaceHoverBrush"]);
+                break;
+        }
+        var keep = 1 - Math.Clamp(s.CardSeeThrough, 0, 90) / 100.0;
+        res["SurfaceBrush"] = WithOpacity(surface, keep);
+        res["SurfaceHoverBrush"] = WithOpacity(hover, Math.Min(1, keep + 0.1));
+        if (glassy && !light)
+        {
+            // Lines and boxes inside glass cards are see-through too.
+            res["LineBrush"] = Solid("#2AFFFFFF");
+            res["InputBrush"] = Solid("#14FFFFFF");
+            res["NavHoverBrush"] = Solid("#18FFFFFF");
         }
 
-        // Card edges, rounding and glow: Liquid gets light-catching rims and a soft halo; the others keep a plain line.
-        res["CardEdgeBrush"] = liquid ? LiquidEdge(accent) : res["LineBrush"];
-        res["CardRadius"] = new CornerRadius(liquid ? 22 : 14);
-        res["CardEffect"] = liquid
-            ? Frozen(new DropShadowEffect { Color = Mix(accent, Color.FromRgb(0x6E, 0xE7, 0xFF), 0.5), BlurRadius = 26, ShadowDepth = 0, Opacity = 0.28 })
+        res["CardEdgeBrush"] = s.CardStyle == "Liquid" ? LiquidEdge(accent) : res["LineBrush"];
+        res["CardRadius"] = new CornerRadius(Math.Clamp(s.CardCorners, 0, 40));
+        res["CardEffect"] = s.CardGlow
+            ? Frozen(light
+                ? new DropShadowEffect { Color = Colors.Black, BlurRadius = 22, ShadowDepth = 2, Opacity = 0.14 }
+                : new DropShadowEffect { Color = Mix(accent, Color.FromRgb(0x6E, 0xE7, 0xFF), 0.5), BlurRadius = 26, ShadowDepth = 0, Opacity = 0.28 })
             : null;
 
-        var hover = Mix(accent, Colors.White, 0.18);
+        // ----- accent
+        var hoverAccent = Mix(accent, Colors.White, 0.18);
         var second = Mix(accent, Color.FromRgb(0x4F, 0xAC, 0xFE), 0.55);
-
+        var holo = s.CardStyle == "Liquid";
         res["AccentColor"] = accent;
         res["AccentBrush"] = Frozen(new SolidColorBrush(accent));
-        res["AccentHoverBrush"] = Frozen(new SolidColorBrush(theme == "Light" ? Mix(accent, Colors.Black, 0.12) : hover));
-        res["AccentSoftBrush"] = Frozen(new SolidColorBrush(accent) { Opacity = theme == "Light" ? 0.12 : 0.16 });
-        res["AccentGradient"] = liquid ? Holographic(accent) : Frozen(new LinearGradientBrush(accent, second, new Point(0, 0), new Point(1, 1)));
-        // Filled buttons: holographic in Liquid, the plain accent elsewhere.
-        res["AccentFillBrush"] = liquid ? Holographic(accent) : res["AccentBrush"];
+        res["AccentHoverBrush"] = Frozen(new SolidColorBrush(light ? Mix(accent, Colors.Black, 0.12) : hoverAccent));
+        res["AccentSoftBrush"] = Frozen(new SolidColorBrush(accent) { Opacity = light ? 0.12 : 0.16 });
+        res["AccentGradient"] = holo ? Holographic(accent) : Frozen(new LinearGradientBrush(accent, second, new Point(0, 0), new Point(1, 1)));
+        // Filled buttons: holographic with Liquid cards, the plain accent otherwise.
+        res["AccentFillBrush"] = holo ? Holographic(accent) : res["AccentBrush"];
 
-        // Page tabs: Glass shows them as outlined pills with the current one filled solid, like its buttons.
-        var glass = theme is "Glass" or "Liquid" or "Clear";
-        res["TabBrush"] = glass ? res["SurfaceBrush"] : Brushes.Transparent;
-        res["TabBorderBrush"] = glass ? res["LineBrush"] : Brushes.Transparent;
-        res["TabCurrentBrush"] = glass ? res["AccentBrush"] : res["AccentSoftBrush"];
+        // Page tabs: with glass cards or a fancy background they become outlined pills, the current one filled.
+        var pills = glassy || fancyBackground;
+        res["TabBrush"] = pills ? res["SurfaceBrush"] : Brushes.Transparent;
+        res["TabBorderBrush"] = pills ? res["LineBrush"] : Brushes.Transparent;
+        res["TabCurrentBrush"] = pills ? res["AccentBrush"] : res["AccentSoftBrush"];
         // Text on accent-filled buttons and tabs: white, or near-black when the accent is very light.
         var luminance = (0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B) / 255;
         var onAccent = Frozen(new SolidColorBrush(luminance > 0.62 ? Color.FromRgb(0x14, 0x15, 0x1C) : Colors.White));
         res["OnAccentBrush"] = onAccent;
-        res["TabCurrentTextBrush"] = glass ? onAccent : res["TextBrush"];
+        // Text on filled buttons: the holographic fill is bright, so it gets dark text.
+        res["OnFillBrush"] = holo ? Frozen(new SolidColorBrush(Color.FromRgb(0x14, 0x15, 0x1C))) : onAccent;
+        res["TabCurrentTextBrush"] = pills ? onAccent : res["TextBrush"];
+
+        // ----- icons
+        ApplyIconStyle(res, s, accent, light);
+    }
+
+    /// <summary>The plate behind each icon, and the label under it.</summary>
+    static void ApplyIconStyle(ResourceDictionary res, AppSettings s, Color accent, bool light)
+    {
+        Brush fill = Brushes.Transparent, edge = Brushes.Transparent;
+        double radius = 0, grow = 0;
+        switch (s.IconStyle)
+        {
+            case "Square":
+                fill = Solid(light ? "#12000000" : "#1CFFFFFF");
+                edge = Solid(light ? "#18000000" : "#22FFFFFF");
+                radius = 12; grow = 8;
+                break;
+            case "Circle":
+                fill = Solid(light ? "#12000000" : "#1CFFFFFF");
+                edge = Solid(light ? "#18000000" : "#22FFFFFF");
+                radius = 200; grow = 9;
+                break;
+            case "Bubble":
+                // A glass bead: bright highlight on top, a hint of the accent underneath, a bright rim.
+                fill = Frozen(new LinearGradientBrush(new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(light ? (byte)0xF5 : (byte)0x4A, 255, 255, 255), 0),
+                    new GradientStop(Color.FromArgb(light ? (byte)0xB8 : (byte)0x10, 255, 255, 255), 0.55),
+                    new GradientStop(Color.FromArgb(0x38, accent.R, accent.G, accent.B), 1)
+                }, new Point(0.3, 0), new Point(0.7, 1)));
+                edge = Frozen(new LinearGradientBrush(Color.FromArgb(0xCC, 255, 255, 255), Color.FromArgb(0x30, 255, 255, 255), 90));
+                radius = 200; grow = 9;
+                break;
+        }
+        res["IconPlateBrush"] = fill;
+        res["IconPlateEdge"] = edge;
+        res["IconPlateRadius"] = new CornerRadius(radius);
+        res["IconPlateMargin"] = new Thickness(-grow);
+        res["IconPlateEdgeWidth"] = new Thickness(s.IconStyle == "None" ? 0 : 1);
+        // Leave room under plated icons so the label doesn't touch the plate.
+        res["IconLabelGap"] = new Thickness(0, grow, 0, 0);
+
+        res["TileLabelVisibility"] = s.IconLabels ? Visibility.Visible : Visibility.Collapsed;
+        var (mini, big) = s.LabelSize switch { "Small" => (10.5, 12.0), "Large" => (13.0, 14.5), _ => (11.5, 13.0) };
+        res["MiniLabelSize"] = mini;
+        res["TileLabelSize"] = big;
+    }
+
+    static Brush Solid(string hex) => Frozen(new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)));
+
+    static Brush Gradient(Color from, Color to) => Frozen(new LinearGradientBrush(from, to, new Point(0, 0), new Point(1, 1)));
+
+    /// <summary>The same brush, more see-through.</summary>
+    static Brush WithOpacity(Brush brush, double keep)
+    {
+        if (keep >= 0.999) return brush;
+        var copy = brush.Clone();
+        copy.Opacity = brush.Opacity * keep;
+        return Frozen(copy);
     }
 
     /// <summary>
