@@ -7,7 +7,7 @@ namespace Launcher;
 /// <summary>Switches the color scheme and accent color while the app is running.</summary>
 public static class ThemeManager
 {
-    public static readonly string[] Themes = { "Dark", "Midnight", "Light", "Glass", "Liquid" };
+    public static readonly string[] Themes = { "Dark", "Midnight", "Light", "Glass", "Liquid", "Clear" };
 
     /// <summary>The accent the Glass theme starts with (a warm orange).</summary>
     public const string GlassAccent = "#FF6A1F";
@@ -31,6 +31,9 @@ public static class ThemeManager
         // Frosted glass: see-through cards with thin light edges over a warm, blurred glow (BgBrush is drawn below).
         ["Glass"] = new[] { "#0E0E11", "#F5141418", "#14FFFFFF", "#24FFFFFF", "#12FFFFFF", "#26FFFFFF", "#F4F2EF", "#A8A29C",
                             "#16FFFFFF", "#F21B1B20", "#F21E1E23", "#33FFFFFF", "#55FFFFFF", "#38FFFFFF", "#E4E1DC" },
+        // Clear: the window itself is see-through (the desktop shows behind it); cards stay dark enough to read.
+        ["Clear"] = new[] { "#00000000", "#F2141418", "#D2121216", "#DE1C1C22", "#22FFFFFF", "#30FFFFFF", "#F6F6F8", "#B8B8C2",
+                            "#1CFFFFFF", "#F21B1B20", "#F21E1E23", "#40FFFFFF", "#66FFFFFF", "#3AFFFFFF", "#E8E8EC" },
         // 3D liquid glass: glossy see-through cards with bright rims over a deep holographic glow.
         ["Liquid"] = new[] { "#0A0B1C", "#F0101227", "#18FFFFFF", "#28FFFFFF", "#14FFFFFF", "#30FFFFFF", "#F3F4FF", "#A3AAD0",
                              "#1AFFFFFF", "#F2131531", "#F2161936", "#40FFFFFF", "#66FFFFFF", "#3AFFFFFF", "#E8EAFF" },
@@ -111,7 +114,7 @@ public static class ThemeManager
         res["AccentFillBrush"] = liquid ? Holographic(accent) : res["AccentBrush"];
 
         // Page tabs: Glass shows them as outlined pills with the current one filled solid, like its buttons.
-        var glass = theme is "Glass" or "Liquid";
+        var glass = theme is "Glass" or "Liquid" or "Clear";
         res["TabBrush"] = glass ? res["SurfaceBrush"] : Brushes.Transparent;
         res["TabBorderBrush"] = glass ? res["LineBrush"] : Brushes.Transparent;
         res["TabCurrentBrush"] = glass ? res["AccentBrush"] : res["AccentSoftBrush"];

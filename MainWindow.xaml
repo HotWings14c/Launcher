@@ -394,13 +394,45 @@
                                         <RadioButton x:Name="ThemeLight" Style="{StaticResource Pill}" GroupName="Theme" Tag="Light" Content="Light" Checked="Theme_Checked" />
                                         <RadioButton x:Name="ThemeGlass" Style="{StaticResource Pill}" GroupName="Theme" Tag="Glass" Content="Glass" Checked="Theme_Checked" />
                                         <RadioButton x:Name="ThemeLiquid" Style="{StaticResource Pill}" GroupName="Theme" Tag="Liquid" Content="Liquid glass" Checked="Theme_Checked" />
+                                        <RadioButton x:Name="ThemeClear" Style="{StaticResource Pill}" GroupName="Theme" Tag="Clear" Content="Clear" Checked="Theme_Checked" />
                                     </StackPanel>
                                 </Border>
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource SettingTitle}" Text="Color scheme" />
-                                    <TextBlock Style="{StaticResource SettingDesc}" Text="Midnight uses true black, which looks great on OLED screens." />
+                                    <TextBlock Style="{StaticResource SettingDesc}" Text="Midnight uses true black, which looks great on OLED screens. Clear lets your desktop show through." />
                                 </StackPanel>
                             </DockPanel>
+                            <!-- Clear theme options -->
+                            <StackPanel x:Name="ClearOptions">
+                                <DockPanel Style="{StaticResource SettingRow}">
+                                    <Border DockPanel.Dock="Right" Style="{StaticResource PillGroup}" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="ClearFrosted" Style="{StaticResource Pill}" GroupName="ClearStyle" Tag="blur"
+                                                         Content="Frosted" Checked="ClearStyle_Checked" />
+                                            <RadioButton x:Name="ClearSeeThrough" Style="{StaticResource Pill}" GroupName="ClearStyle" Tag="clear"
+                                                         Content="See-through" Checked="ClearStyle_Checked" />
+                                        </StackPanel>
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="What shows behind the window" />
+                                        <TextBlock x:Name="ClearStyleDesc" Style="{StaticResource SettingDesc}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <DockPanel Style="{StaticResource SettingRow}">
+                                    <Border DockPanel.Dock="Right" Style="{StaticResource PillGroup}" VerticalAlignment="Center">
+                                        <StackPanel x:Name="ClearTintPills" Orientation="Horizontal">
+                                            <RadioButton Style="{StaticResource Pill}" GroupName="ClearTint" Tag="0" Content="None" Checked="ClearTint_Checked" />
+                                            <RadioButton Style="{StaticResource Pill}" GroupName="ClearTint" Tag="25" Content="Light" Checked="ClearTint_Checked" />
+                                            <RadioButton Style="{StaticResource Pill}" GroupName="ClearTint" Tag="45" Content="Medium" Checked="ClearTint_Checked" />
+                                            <RadioButton Style="{StaticResource Pill}" GroupName="ClearTint" Tag="65" Content="Strong" Checked="ClearTint_Checked" />
+                                        </StackPanel>
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="Darken what shows through" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Text="Helps text stand out over a bright wallpaper." />
+                                    </StackPanel>
+                                </DockPanel>
+                            </StackPanel>
                             <Border Style="{StaticResource RowDivider}" />
                             <StackPanel Margin="0,12">
                                 <TextBlock Style="{StaticResource SettingTitle}" Text="Accent color" />

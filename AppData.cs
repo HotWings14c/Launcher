@@ -37,6 +37,10 @@ public class AppSettings
     /// <summary>A picture behind the board (stored in the Launcher folder), and how much it's darkened (0–90).</summary>
     public string BackgroundImage { get; set; } = "";
     public int BackgroundDim { get; set; } = 45;
+    /// <summary>Clear theme: blur what's behind the window (true) or show it as-is (false, needs a restart).</summary>
+    public bool ClearBlur { get; set; } = true;
+    /// <summary>Clear theme: how much to darken what shows through, 0–65 percent.</summary>
+    public int ClearTint { get; set; } = 25;
     public bool AutoBackup { get; set; } = true;
     /// <summary>Quick search's "Search the web": Google, Bing, DuckDuckGo or Brave.</summary>
     public string SearchEngine { get; set; } = "Google";

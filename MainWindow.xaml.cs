@@ -41,6 +41,13 @@ public partial class MainWindow : Window, IDashboardHost
     public MainWindow()
     {
         data = Storage.Load();
+        // See-through (no blur) needs a layered window, which Windows only allows before the window first appears.
+        if (data.Settings.Theme == "Clear" && !data.Settings.ClearBlur)
+        {
+            WindowStyle = WindowStyle.None; // must already be None before turning transparency on
+            AllowsTransparency = true;
+            seeThroughWindow = true;
+        }
         ApplyLook();
         InitializeComponent();
 
@@ -2111,7 +2118,15 @@ public partial class MainWindow : Window, IDashboardHost
         BackupDesc.Text = $"Keeps the last 20 copies in {Backup.Folder}. With OneDrive they follow you to a new PC.";
         LastBackupText.Text = s.LastBackup is { } lb ? $"Last backup: {lb:g}" : "No backups yet.";
 
-        (s.Theme switch { "Midnight" => ThemeMidnight, "Light" => ThemeLight, "Glass" => ThemeGlass, "Liquid" => ThemeLiquid, _ => ThemeDark }).IsChecked = true;
+        (s.Theme switch { "Midnight" => ThemeMidnight, "Light" => ThemeLight, "Glass" => ThemeGlass, "Liquid" => ThemeLiquid, "Clear" => ThemeClear, _ => ThemeDark }).IsChecked = true;
+        ClearOptions.Visibility = s.Theme == "Clear" ? Visibility.Visible : Visibility.Collapsed;
+        (s.ClearBlur ? ClearFrosted : ClearSeeThrough).IsChecked = true;
+        ClearStyleDesc.Text = s.ClearBlur
+            ? "Frosted blurs your desktop behind the window, like the Windows 11 Start menu."
+            : seeThroughWindow ? "See-through shows your desktop exactly as it is."
+            : "See-through shows your desktop exactly as it is. It starts working after EDASH restarts.";
+        foreach (var pill in ClearTintPills.Children.OfType<RadioButton>())
+            pill.IsChecked = int.TryParse(pill.Tag as string, out var t) && t == NearestDim(s.ClearTint);
         foreach (var swatch in AccentSwatches.Children.OfType<RadioButton>())
             swatch.IsChecked = string.Equals(swatch.Tag as string, s.Accent, StringComparison.OrdinalIgnoreCase);
         AccentHexBox.Text = s.Accent;
@@ -2308,6 +2323,7 @@ public partial class MainWindow : Window, IDashboardHost
         ApplyLook();
         Save();
         LoadSettingsPage();
+        OfferSeeThroughRestart();
     }
 
     void Accent_Checked(object sender, RoutedEventArgs e)
@@ -2384,8 +2400,111 @@ public partial class MainWindow : Window, IDashboardHost
     {
         var s = data.Settings;
         ThemeManager.Apply(s.Theme, s.Accent);
-        if (s.BackgroundImage.Length > 0 && BackgroundPicture.Make(s.BackgroundImage, s.BackgroundDim) is { } picture)
+        if (s.Theme == "Clear")
+        {
+            // A dark tint over whatever shows through. Never fully clear: Windows lets clicks fall through
+            // completely transparent pixels of a see-through window.
+            var alpha = (byte)Math.Clamp(s.ClearTint * 255 / 100, 2, 255);
+            var tint = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, 0, 0, 0));
+            tint.Freeze();
+            System.Windows.Application.Current.Resources["BgBrush"] = tint;
+        }
+        else if (s.BackgroundImage.Length > 0 && BackgroundPicture.Make(s.BackgroundImage, s.BackgroundDim) is { } picture)
             System.Windows.Application.Current.Resources["BgBrush"] = picture;
+        UpdateBackdrop();
+    }
+
+    // ----- Clear theme: see-through window
+
+    /// <summary>Started as a layered (fully see-through) window; fixed for the life of the window.</summary>
+    readonly bool seeThroughWindow;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Margins { public int Left, Right, Top, Bottom; }
+    [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins margins);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct AccentPolicy { public int State, Flags, Color, Animation; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct CompositionData { public int Attribute; public IntPtr Data; public int Size; }
+    [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref CompositionData data);
+
+    /// <summary>
+    /// Frosted Clear theme: Windows draws a blurred copy of what's behind the window (acrylic on Windows 11,
+    /// blur-behind on Windows 10) and the app paints on top of it. Every other theme turns it back off.
+    /// </summary>
+    void UpdateBackdrop()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || seeThroughWindow || HwndSource.FromHwnd(hwnd) is not { CompositionTarget: { } target }) return;
+        var frosted = data.Settings.Theme == "Clear" && data.Settings.ClearBlur;
+        var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
+
+        if (frosted)
+        {
+            target.BackgroundColor = System.Windows.Media.Colors.Transparent;
+            if (chrome != null) chrome.GlassFrameThickness = new Thickness(-1);
+            var all = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+            DwmExtendFrameIntoClientArea(hwnd, ref all);
+            int dark = 1;
+            DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int)); // dark acrylic
+            int acrylic = 3;                                        // DWMSBT_TRANSIENTWINDOW
+            if (DwmSetWindowAttribute(hwnd, 38, ref acrylic, sizeof(int)) != 0) SetBlurBehind(hwnd, true); // Windows 10
+        }
+        else
+        {
+            int none = 1;
+            DwmSetWindowAttribute(hwnd, 38, ref none, sizeof(int));
+            SetBlurBehind(hwnd, false);
+            if (chrome != null) chrome.GlassFrameThickness = new Thickness(0);
+            var zero = new Margins();
+            DwmExtendFrameIntoClientArea(hwnd, ref zero);
+            target.BackgroundColor = System.Windows.SystemColors.WindowColor;
+        }
+    }
+
+    static void SetBlurBehind(IntPtr hwnd, bool on)
+    {
+        var policy = new AccentPolicy { State = on ? 3 : 0 }; // ACCENT_ENABLE_BLURBEHIND / DISABLED
+        var size = Marshal.SizeOf(policy);
+        var ptr = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.StructureToPtr(policy, ptr, false);
+            var composition = new CompositionData { Attribute = 19, Data = ptr, Size = size }; // WCA_ACCENT_POLICY
+            SetWindowCompositionAttribute(hwnd, ref composition);
+        }
+        finally { Marshal.FreeHGlobal(ptr); }
+    }
+
+    void ClearStyle_Checked(object sender, RoutedEventArgs e)
+    {
+        if (loadingSettings || sender is not RadioButton { Tag: string style }) return;
+        data.Settings.ClearBlur = style == "blur";
+        ApplyLook();
+        Save();
+        LoadSettingsPage();
+        OfferSeeThroughRestart();
+    }
+
+    void ClearTint_Checked(object sender, RoutedEventArgs e)
+    {
+        if (loadingSettings || sender is not RadioButton { Tag: string tag } || !int.TryParse(tag, out var tint)) return;
+        data.Settings.ClearTint = tint;
+        ApplyLook();
+        Save();
+    }
+
+    /// <summary>See-through only takes effect after a restart; offer one when it's needed.</summary>
+    void OfferSeeThroughRestart()
+    {
+        var wantSeeThrough = data.Settings.Theme == "Clear" && !data.Settings.ClearBlur;
+        if (wantSeeThrough && !seeThroughWindow)
+            ShowToast("See-through needs a quick restart of EDASH.", "Restart now", () =>
+            {
+                App.RestartAfterExit = true;
+                ExitApp();
+            });
     }
 
     static int NearestDim(int dim) => new[] { 0, 25, 45, 65 }.OrderBy(d => Math.Abs(d - dim)).First();
@@ -2608,6 +2727,7 @@ public partial class MainWindow : Window, IDashboardHost
         // Rounded corners on Windows 11 (ignored on Windows 10).
         int round = 2; // DWMWCP_ROUND
         DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
+        UpdateBackdrop(); // Clear theme (frosted)
 
         // Global hotkey (Alt+Shift+Space unless changed) shows or hides the Launcher from anywhere.
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
