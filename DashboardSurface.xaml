@@ -890,6 +890,177 @@
             </Border>
         </DataTemplate>
 
+        <!-- Dashboard: the Discord voice call you're in -->
+        <DataTemplate DataType="{x:Type local:DiscordWidget}">
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
+                    ContextMenuOpening="Card_ContextMenuOpening"
+                    AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
+                    Cursor="SizeAll"
+                    PreviewMouseLeftButtonDown="Card_PreviewMouseLeftButtonDown" PreviewMouseMove="Card_PreviewMouseMove"
+                    PreviewMouseLeftButtonUp="Card_PreviewMouseLeftButtonUp" LostMouseCapture="Card_LostMouseCapture">
+                <Border.ContextMenu>
+                    <ContextMenu />
+                </Border.ContextMenu>
+                <Grid Height="{Binding ContentHeight}">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Summary}" FontSize="11" Margin="0,0,6,0"
+                                       Foreground="{DynamicResource SubTextBrush}" />
+                            <TextBlock Text="DISCORD" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SubTextBrush}" Margin="4,0,0,0" />
+                        </DockPanel>
+
+                        <!-- Channel name and the call buttons, only while in a call -->
+                        <StackPanel DockPanel.Dock="Top" Margin="4,0,4,6">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding InCall}" Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE767;" FontFamily="Segoe MDL2 Assets" FontSize="13" Margin="0,1,6,0"
+                                           Foreground="#23A55A" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Channel}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding Server}" FontSize="11" Margin="19,0,0,0" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource SubTextBrush}" />
+                        </StackPanel>
+                        <UniformGrid DockPanel.Dock="Bottom" Rows="1" Margin="2,6,2,0" Cursor="Arrow">
+                            <UniformGrid.Style>
+                                <Style TargetType="UniformGrid">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding InCall}" Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </UniformGrid.Style>
+                            <Button Tag="mute" Click="WidgetButton_Click" Margin="0,0,4,0" Padding="6,6" FontSize="12"
+                                    ToolTip="Mute or unmute your microphone">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelfMuted}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding MuteGlyph}" FontFamily="Segoe MDL2 Assets" Margin="0,1,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding MuteText}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Tag="deafen" Click="WidgetButton_Click" Margin="0,0,4,0" Padding="6,6" FontSize="12"
+                                    ToolTip="Deafen or undeafen (mutes everyone for you)">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelfDeafened}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE7F6;" FontFamily="Segoe MDL2 Assets" Margin="0,1,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding DeafenText}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Tag="leave" Click="WidgetButton_Click" Padding="6,6" FontSize="12" Foreground="White"
+                                    ToolTip="Leave the call">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                        <Setter Property="Background" Value="#DA373C" />
+                                        <Setter Property="BorderBrush" Value="#DA373C" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="#A12D2F" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE778;" FontFamily="Segoe MDL2 Assets" Margin="0,1,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Leave" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </UniformGrid>
+
+                        <Grid>
+                            <StackPanel VerticalAlignment="Center" Margin="10,0">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Message}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="{Binding Message}" Foreground="{DynamicResource SubTextBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                                <Button Content="{Binding ButtonText}" Tag="connect" Click="WidgetButton_Click"
+                                        HorizontalAlignment="Center" Margin="0,10,0,0" Padding="16,6">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource AccentButton}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ButtonText}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Hidden" Cursor="Arrow">
+                                <ItemsControl ItemsSource="{Binding Members}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="4,3,6,3">
+                                                <Border x:Name="Ring" DockPanel.Dock="Left" Width="32" Height="32" CornerRadius="16" Margin="0,0,10,0"
+                                                        BorderThickness="2" BorderBrush="Transparent" Padding="1">
+                                                    <Border CornerRadius="14" Background="{DynamicResource SurfaceHoverBrush}">
+                                                        <Border.Clip>
+                                                            <EllipseGeometry Center="13,13" RadiusX="13" RadiusY="13" />
+                                                        </Border.Clip>
+                                                        <Image Source="{Binding Avatar, TargetNullValue={x:Null}}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                    </Border>
+                                                </Border>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="Status" Text="{Binding Status}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{DynamicResource SubTextBrush}" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Speaking}" Value="True">
+                                                    <Setter TargetName="Ring" Property="BorderBrush" Value="#23A55A" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Status}" Value="">
+                                                    <Setter TargetName="Status" Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Muted}" Value="True">
+                                                    <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Deafened}" Value="True">
+                                                    <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </DockPanel>
+                    <Thumb Style="{StaticResource ResizeGrip}" DragStarted="IslandGrip_DragStarted"
+                           DragDelta="IslandGrip_DragDelta" DragCompleted="IslandGrip_DragCompleted" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
         <!-- Dashboard: most visited websites -->
         <DataTemplate DataType="{x:Type local:SitesWidget}">
             <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"

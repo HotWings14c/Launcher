@@ -319,7 +319,7 @@ public partial class DashboardSurface : UserControl
             ("hardware", "Hardware monitor", ""), ("network", "Network speed", ""), ("disk", "Disk space", ""),
             ("mixer", "Volume mixer", ""), ("notes", "Notes", ""), ("todo", "To-do list", ""),
             ("calendar", "Calendar", "\uE787"), ("timer", "Timer", "\uE916"), ("clipboard", "Clipboard history", "\uE77F"),
-            ("steam", "Steam friends", "\uE7FC"), ("sites", "Most visited sites", "\uE774")
+            ("steam", "Steam friends", "\uE7FC"), ("discord", "Discord call", "\uE767"), ("sites", "Most visited sites", "\uE774")
         })
             widgets.Items.Add(Item(name, glyph, () => Host?.AddWidget(type, PageId)));
         menu.Items.Add(widgets);
@@ -456,6 +456,16 @@ public partial class DashboardSurface : UserControl
                     menu.Items.Add(Item("Disconnect", "\uE8D8", () => Host?.WidgetAction(steam, "disconnect")));
                 }
                 else menu.Items.Add(Item("Connect Steam account…", "\uE77B", () => Host?.WidgetAction(steam, "connect"), bold: true));
+                break;
+            case DiscordWidget discord:
+                if (discord.ButtonText == "Set up")
+                    menu.Items.Add(Item("Set up Discord…", "\uE713", () => Host?.WidgetAction(discord, "setup"), bold: true));
+                else
+                {
+                    menu.Items.Add(Item("Reconnect", "\uE72C", () => Host?.WidgetAction(discord, "connect")));
+                    menu.Items.Add(Item("Change Discord app…", "\uE713", () => Host?.WidgetAction(discord, "setup")));
+                    menu.Items.Add(Item("Disconnect Discord", "\uE8D8", () => Host?.WidgetAction(discord, "forget")));
+                }
                 break;
         }
         if (menu.Items.Count > 0) menu.Items.Add(Separator());

@@ -670,3 +670,48 @@ public class SteamWidget : WidgetCard
         Notify(nameof(Friends), nameof(Message), nameof(Summary), nameof(IsConnected));
     }
 }
+
+/// <summary>The Discord voice call you're in: who's there, who's talking, and mute, deafen and leave buttons.</summary>
+public class DiscordWidget : WidgetCard
+{
+    readonly DiscordVoice discord;
+
+    public DiscordWidget(WidgetInfo info, DiscordVoice discord) : base(info)
+    {
+        this.discord = discord;
+    }
+
+    public List<VoiceMember> Members => discord.InCall && discord.Connected ? discord.Members : new();
+    public bool InCall => discord.Connected && discord.InCall;
+    public string Channel => discord.ChannelName;
+    public string Server => discord.ServerName;
+    public string Summary => InCall ? $"{discord.Members.Count} in call" : "";
+    public string MuteText => discord.SelfMuted ? "Unmute" : "Mute";
+    public string MuteGlyph => discord.SelfMuted ? "" : "";
+    public string DeafenText => discord.SelfDeafened ? "Undeafen" : "Deafen";
+    public bool SelfMuted => discord.SelfMuted;
+    public bool SelfDeafened => discord.SelfDeafened;
+
+    /// <summary>What the Connect button says, or "" to hide it.</summary>
+    public string ButtonText => discord.State switch
+    {
+        DiscordState.NotSetUp => "Set up",
+        DiscordState.NeedsAuthorize => "Connect",
+        DiscordState.Error => "Try again",
+        _ => ""
+    };
+
+    public string Message => discord.State switch
+    {
+        DiscordState.NotSetUp => "Show the Discord call you're in. Takes a couple of minutes to set up.",
+        DiscordState.DiscordClosed => "Open Discord to see your calls.",
+        DiscordState.Connecting => "Connecting to Discord…",
+        DiscordState.NeedsAuthorize => "Click Connect, then Authorize in Discord.",
+        DiscordState.Error => discord.Error,
+        _ => InCall ? "" : "You're not in a voice call."
+    };
+
+    public void Update() => Notify(nameof(Members), nameof(InCall), nameof(Channel), nameof(Server), nameof(Summary),
+        nameof(MuteText), nameof(MuteGlyph), nameof(DeafenText), nameof(SelfMuted), nameof(SelfDeafened),
+        nameof(ButtonText), nameof(Message));
+}

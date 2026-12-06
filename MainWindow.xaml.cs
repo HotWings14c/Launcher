@@ -41,6 +41,8 @@ public partial class MainWindow : Window, IDashboardHost
     public MainWindow()
     {
         data = Storage.Load();
+        discord = new DiscordVoice(data.Settings, Save);
+        discord.Changed += () => { foreach (var w in AllCards().OfType<DiscordWidget>()) w.Update(); };
         data.Settings.UpgradeLook();
         // See-through (no blur) needs a layered window, which Windows only allows before the window first appears.
         if (data.Settings.BackgroundStyle == "Transparent" && !data.Settings.ClearBlur)
@@ -394,6 +396,12 @@ public partial class MainWindow : Window, IDashboardHost
             if (slowTicks % 30 == 0) foreach (var d in cards.OfType<DiskWidget>()) d.Refresh();
             if (slowTicks % 30 == 0) foreach (var w in cards.OfType<WeatherWidget>()) _ = UpdateWeatherAsync(w);
             if (slowTicks % 300 == 0) foreach (var w in cards.OfType<SitesWidget>().GroupBy(s => s.Info).Select(g => g.First())) _ = UpdateSitesAsync(w);
+            if (slowTicks % 5 == 1)
+            {
+                // Keep the Discord call widget connected while one is on a board (Discord may be opened later).
+                if (cards.OfType<DiscordWidget>().Any()) { if (!discord.Connected) _ = discord.ConnectAsync(interactive: false); }
+                else if (discord.Connected) discord.Disconnect();
+            }
             if (slowTicks % 30 == 0) foreach (var w in cards.OfType<SteamWidget>().GroupBy(s => s.Info).Select(g => g.First())) _ = UpdateSteamAsync(w);
             if (slowTicks % 2 == 0 && (quickSearch?.IsVisible == true || (IsVisible && WindowState != WindowState.Minimized) || display != null))
                 _ = RefreshRunningAsync();
@@ -480,6 +488,7 @@ public partial class MainWindow : Window, IDashboardHost
             "timer" => new TimerWidget(w),
             "clipboard" => new ClipboardWidget(w, clipHistory),
             "steam" => new SteamWidget(w),
+            "discord" => new DiscordWidget(w, discord),
             "sites" => new SitesWidget(w),
             _ => new ClockWidget(w)
         };
@@ -972,6 +981,7 @@ public partial class MainWindow : Window, IDashboardHost
             "timer" => new WidgetInfo { Cols = 3, Rows = 2 },
             "clipboard" => new WidgetInfo { Cols = 3, Rows = 3 },
             "steam" => new WidgetInfo { Cols = 3, Rows = 3 },
+            "discord" => new WidgetInfo { Cols = 3, Rows = 3 },
             "sites" => new WidgetInfo { Cols = 5, Rows = 2 },
             _ => new WidgetInfo { Cols = 3, Rows = 1 }
         };
@@ -995,6 +1005,7 @@ public partial class MainWindow : Window, IDashboardHost
         if (type == "weather") _ = LocateWeatherAsync(info);
         if (type == "clipboard") StartClipboardWatch();
         if (type == "steam") ConnectSteam(info);
+        if (type == "discord") { if (discord.IsSetUp) _ = discord.ConnectAsync(interactive: true); else SetUpDiscord(); }
         if (type == "mixer") { lastMixer = AudioMixer.Read(); foreach (var m in AllCards().OfType<MixerWidget>()) m.Update(lastMixer); }
     }
 
@@ -1101,6 +1112,24 @@ public partial class MainWindow : Window, IDashboardHost
                 if (sitesCache.GetValueOrDefault(sites.Info.Id).Sites?.FirstOrDefault(t => t.Url == action[4..]) is { } site)
                     AddWebsiteEntry(site.Url, site.Name, DefaultGroup());
                 return;
+            case (DiscordWidget, "connect"):
+                if (discord.IsSetUp) _ = discord.ConnectAsync(interactive: true); else SetUpDiscord();
+                return;
+            case (DiscordWidget, "setup"):
+                SetUpDiscord();
+                return;
+            case (DiscordWidget, "forget"):
+                discord.Forget();
+                break;
+            case (DiscordWidget, "mute"):
+                _ = discord.ToggleMuteAsync();
+                return;
+            case (DiscordWidget, "deafen"):
+                _ = discord.ToggleDeafenAsync();
+                return;
+            case (DiscordWidget, "leave"):
+                _ = discord.LeaveAsync();
+                return;
             case (SteamWidget steam, "connect"):
                 ConnectSteam(steam.Info);
                 break;
@@ -1194,6 +1223,28 @@ public partial class MainWindow : Window, IDashboardHost
             catch (Exception ex) { Log.Error("Open site", ex); }
         }
         OpenUrl(url);
+    }
+
+    // ----- Discord call
+
+    readonly DiscordVoice discord;
+
+    /// <summary>Asks for the ID and secret of the user's own app from Discord's developer portal, then connects.</summary>
+    void SetUpDiscord()
+    {
+        ShowToast("Make a free app at discord.com/developers, then copy its Client ID and Client Secret from the OAuth2 page.",
+            "Open portal", () => OpenUrl("https://discord.com/developers/applications"));
+        var s = data.Settings;
+        var id = InputDialog.Ask(this, "Discord", "Client ID (Developer Portal → your app → OAuth2)", s.DiscordClientId)?.Trim();
+        if (string.IsNullOrEmpty(id)) return;
+        var secret = InputDialog.Ask(this, "Discord", "Client Secret (same page; click Reset Secret if it's hidden)", s.DiscordClientSecret)?.Trim();
+        if (string.IsNullOrEmpty(secret)) return;
+        if (id != s.DiscordClientId) { s.DiscordAccessToken = s.DiscordRefreshToken = ""; }
+        s.DiscordClientId = id;
+        s.DiscordClientSecret = secret;
+        Save();
+        discord.Disconnect();
+        _ = discord.ConnectAsync(interactive: true);
     }
 
     // ----- Steam friends

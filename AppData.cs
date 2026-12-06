@@ -47,6 +47,12 @@ public class AppSettings
     /// <summary>Lets the browser "Add to Launcher" button (launcher:// links) reach the Launcher.</summary>
     public bool BrowserButton { get; set; } = true;
     public DateTime? LastBackup { get; set; }
+    /// <summary>Discord call widget: your app from Discord's developer portal, and its sign-in. Kept on this PC only.</summary>
+    public string DiscordClientId { get; set; } = "";
+    public string DiscordClientSecret { get; set; } = "";
+    public string DiscordAccessToken { get; set; } = "";
+    public string DiscordRefreshToken { get; set; } = "";
+    public DateTime DiscordTokenExpires { get; set; }
 
     // ----- Look (Customize page). Each part is independent of the others.
     /// <summary>Bumped when the look settings change shape, so older settings are converted once.</summary>
