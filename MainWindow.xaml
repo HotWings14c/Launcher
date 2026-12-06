@@ -253,7 +253,7 @@
                 <local:DashboardSurface x:Name="Board" Grid.Row="2" Visibility="Collapsed" />
 
                 <!-- List: every program as tiles (All programs as a list, Favorites, Recent, a group, search) -->
-                <ScrollViewer x:Name="TilesScroller" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                <ScrollViewer x:Name="TilesScroller" Grid.Row="2" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled"
                               Padding="24,0,18,18" Background="Transparent">
                     <ScrollViewer.ContextMenu>
                         <ContextMenu>
@@ -272,7 +272,7 @@
                 </ScrollViewer>
 
                 <!-- Settings page -->
-                <ScrollViewer x:Name="SettingsPanel" Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                <ScrollViewer x:Name="SettingsPanel" Grid.Row="2" VerticalScrollBarVisibility="Hidden"
                               HorizontalScrollBarVisibility="Disabled" Padding="30,4,24,24" Visibility="Collapsed">
                     <Grid>
                         <Grid.ColumnDefinitions>

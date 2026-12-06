@@ -487,7 +487,7 @@
                         </DockPanel>
                         <TextBox DockPanel.Dock="Bottom" Tag="Add a task and press Enter" Padding="10,6" Margin="0,6,4,4"
                                  KeyDown="TodoAdd_KeyDown" Cursor="IBeam" />
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Cursor="Arrow">
+                        <ScrollViewer VerticalScrollBarVisibility="Hidden" Cursor="Arrow">
                             <ItemsControl ItemsSource="{Binding Items}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -522,7 +522,7 @@
                 <Grid Height="{Binding ContentHeight}">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Top" Text="DISK SPACE" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SubTextBrush}" Margin="4,0,0,8" />
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer VerticalScrollBarVisibility="Hidden">
                             <ItemsControl ItemsSource="{Binding Drives}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -596,7 +596,7 @@
                 <Grid Height="{Binding ContentHeight}">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Top" Text="VOLUME MIXER" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SubTextBrush}" Margin="4,0,0,8" />
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Cursor="Arrow">
+                        <ScrollViewer VerticalScrollBarVisibility="Hidden" Cursor="Arrow">
                             <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -788,7 +788,7 @@
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" Cursor="Arrow">
+                            <ScrollViewer VerticalScrollBarVisibility="Hidden" Cursor="Arrow">
                                 <ItemsControl ItemsSource="{Binding History}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
@@ -855,7 +855,7 @@
                                     </Button.Style>
                                 </Button>
                             </StackPanel>
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" Cursor="Arrow">
+                            <ScrollViewer VerticalScrollBarVisibility="Hidden" Cursor="Arrow">
                                 <ItemsControl ItemsSource="{Binding Friends}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
@@ -908,7 +908,7 @@
                         <Grid>
                             <TextBlock Text="{Binding Message}" Foreground="{DynamicResource SubTextBrush}" TextWrapping="Wrap"
                                        TextAlignment="Center" VerticalAlignment="Center" Margin="10,0" />
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" Cursor="Arrow">
+                            <ScrollViewer VerticalScrollBarVisibility="Hidden" Cursor="Arrow">
                                 <ItemsControl ItemsSource="{Binding Sites}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -956,7 +956,7 @@
 
     </UserControl.Resources>
 
-    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden"
                   Padding="24,0,18,18" Background="Transparent" Focusable="False"
                   SizeChanged="Scroller_SizeChanged" ContextMenuOpening="Blank_ContextMenuOpening"
                   PreviewMouseDown="Scroller_PreviewMouseDown" PreviewMouseMove="Scroller_PreviewMouseMove"
