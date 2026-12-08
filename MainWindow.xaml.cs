@@ -110,6 +110,9 @@ public partial class MainWindow : Window, IDashboardHost
         // Restore settings
         Width = Math.Max(MinWidth, data.Settings.Width);
         Height = Math.Max(MinHeight, data.Settings.Height);
+        WindowStartupLocation = WindowStartupLocation.Manual; // placed in PlaceWindow()
+        LocationChanged += (_, _) => RememberPlacement();
+        Loaded += (_, _) => { if (data.Settings.WindowMaximized) WindowState = WindowState.Maximized; };
         sortMode = data.Settings.SortMode;
         ApplyTileSize(data.Settings.TileSize);
         (sortMode switch { "Used" => SortUsed, "Recent" => SortRecent, _ => SortName }).IsChecked = true;
@@ -2037,6 +2040,8 @@ public partial class MainWindow : Window, IDashboardHost
     public void ShowFromTray()
     {
         _ = RefreshRunningAsync();
+        // Check for a new version each time EDASH is opened (at most every 10 minutes).
+        if (updates.IsInstalled && DateTime.Now - updates.LastChecked > TimeSpan.FromMinutes(10)) _ = updates.CheckAsync(manual: false);
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
@@ -2058,6 +2063,7 @@ public partial class MainWindow : Window, IDashboardHost
     {
         HideSidebar();
         Hide();
+        Save(); // keeps where the window was
         // A downloaded update installs while the window is out of the way.
         if (updates.UpdateReady) { Dispatcher.InvokeAsync(() => ApplyUpdate(hidden: true), DispatcherPriority.ApplicationIdle); return; }
         if (!data.Settings.TrayHintShown)
@@ -2158,6 +2164,7 @@ public partial class MainWindow : Window, IDashboardHost
         LockSwitch.IsChecked = s.LockLayout;
         DisplaySwitch.IsChecked = s.DisplayEnabled;
         FillDisplayChoices();
+        FillOpenOnChoices();
 
         HotkeySwitch.IsChecked = s.HotkeyEnabled;
         HotkeyLabel.Text = HotkeyText;
@@ -2225,16 +2232,43 @@ public partial class MainWindow : Window, IDashboardHost
 
             // Nobody's looking: install straight away and come back hidden in the tray.
             if (!IsVisible) { ApplyUpdate(hidden: true); return; }
-            ShowToast($"EDASH {updates.ReadyVersion} is ready.", "Restart now", () => ApplyUpdate(hidden: false));
+            StartUpdateCountdown();
         };
         if (!updates.IsInstalled) return;
 
         updateTimer.Tick += (_, _) => _ = updates.CheckAsync(manual: false);
         updateTimer.Start();
-        // First check shortly after start-up, once everything has settled.
-        var first = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+        // First check as soon as EDASH has started.
+        var first = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         first.Tick += (_, _) => { first.Stop(); _ = updates.CheckAsync(manual: false); };
         first.Start();
+    }
+
+    DispatcherTimer? updateCountdown;
+
+    /// <summary>Restarts to install the update after a few seconds, unless Not now is clicked
+    /// (then it installs the next time the window is hidden).</summary>
+    void StartUpdateCountdown()
+    {
+        updateCountdown?.Stop();
+        var seconds = 10;
+        void Tell() => ShowToast($"Restarting in {seconds} s to install EDASH {updates.ReadyVersion}…", "Not now", () =>
+        {
+            updateCountdown?.Stop();
+            updateCountdown = null;
+            ShowToast("OK. The update installs the next time EDASH is hidden or restarted.");
+        });
+        Tell();
+        updateCountdown = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        updateCountdown.Tick += (_, _) =>
+        {
+            if (--seconds > 0) { Tell(); return; }
+            updateCountdown?.Stop();
+            updateCountdown = null;
+            HideToast();
+            ApplyUpdate(hidden: !IsVisible);
+        };
+        updateCountdown.Start();
     }
 
     void ShowUpdateStatus()
@@ -2295,6 +2329,84 @@ public partial class MainWindow : Window, IDashboardHost
 
         Save();
         LoadSettingsPage();
+    }
+
+    // ----- where the window opens
+
+    /// <summary>Puts the window on the chosen monitor, or back where it was left. Runs before it's first shown.</summary>
+    void PlaceWindow()
+    {
+        var s = data.Settings;
+        var screens = Screens();
+        if (screens.Length == 0) return;
+        var spot = new Point((s.WindowLeft ?? 0) + 40, (s.WindowTop ?? 0) + 20); // a point on the title bar
+        var haveSpot = s.WindowLeft.HasValue && s.WindowTop.HasValue;
+
+        var pinned = s.OpenOn.Length > 0 ? screens.FirstOrDefault(x => x.DeviceName == s.OpenOn) : null;
+        if (pinned != null)
+        {
+            if (haveSpot && WorkArea(pinned).Contains(spot)) { Left = s.WindowLeft!.Value; Top = s.WindowTop!.Value; }
+            else CenterOn(pinned);
+        }
+        else if (haveSpot && screens.Any(x => WorkArea(x).Contains(spot))) { Left = s.WindowLeft!.Value; Top = s.WindowTop!.Value; }
+        else CenterOn(screens.FirstOrDefault(x => x.Primary) ?? screens[0]);
+    }
+
+    /// <summary>A monitor's usable area in the units WPF positions windows in.</summary>
+    Rect WorkArea(Forms.Screen screen)
+    {
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+        var r = screen.WorkingArea;
+        return new Rect(r.Left / dpi.DpiScaleX, r.Top / dpi.DpiScaleY, r.Width / dpi.DpiScaleX, r.Height / dpi.DpiScaleY);
+    }
+
+    void CenterOn(Forms.Screen screen)
+    {
+        var area = WorkArea(screen);
+        if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+        Width = Math.Min(Width, area.Width);
+        Height = Math.Min(Height, area.Height);
+        Left = area.Left + (area.Width - Width) / 2;
+        Top = area.Top + (area.Height - Height) / 2;
+    }
+
+    void RememberPlacement()
+    {
+        if (WindowState == WindowState.Minimized || !IsVisible) return;
+        data.Settings.WindowMaximized = WindowState == WindowState.Maximized;
+        if (WindowState != WindowState.Normal) return;
+        data.Settings.WindowLeft = Left;
+        data.Settings.WindowTop = Top;
+    }
+
+    void FillOpenOnChoices()
+    {
+        OpenOnPills.Children.Clear();
+        var screens = Screens();
+        var current = screens.Any(x => x.DeviceName == data.Settings.OpenOn) ? data.Settings.OpenOn : "";
+
+        void Add(string label, string device, Forms.Screen? screen)
+        {
+            var pill = new RadioButton
+            {
+                Style = (Style)FindResource("Pill"), GroupName = "OpenOn", Content = label, IsChecked = device == current
+            };
+            pill.Checked += (_, _) =>
+            {
+                if (loadingSettings) return;
+                data.Settings.OpenOn = device;
+                Save();
+                if (screen != null) { CenterOn(screen); RememberPlacement(); Save(); }
+            };
+            OpenOnPills.Children.Add(new Border { Style = (Style)FindResource("PillGroup"), Margin = new Thickness(0, 0, 6, 6), Child = pill });
+        }
+
+        Add("Where I left it", "", null);
+        for (int i = 0; i < screens.Length; i++)
+        {
+            var sc = screens[i];
+            Add($"Screen {i + 1}{(sc.Primary ? " (main)" : "")} · {sc.Bounds.Width}×{sc.Bounds.Height}", sc.DeviceName, sc);
+        }
     }
 
     void FillDisplayChoices()
@@ -2739,6 +2851,7 @@ public partial class MainWindow : Window, IDashboardHost
     void Window_SourceInitialized(object? sender, EventArgs e)
     {
         var hwnd = new WindowInteropHelper(this).Handle;
+        PlaceWindow();
 
         // Rounded corners on Windows 11 (ignored on Windows 10).
         int round = 2; // DWMWCP_ROUND
@@ -2768,6 +2881,7 @@ public partial class MainWindow : Window, IDashboardHost
     void Window_StateChanged(object? sender, EventArgs e)
     {
         var max = WindowState == WindowState.Maximized;
+        RememberPlacement();
         MaxButton.Content = max ? "" : "";
         RootBorder.Margin = new Thickness(0);
         RootBorder.BorderThickness = max ? new Thickness(0) : new Thickness(1);

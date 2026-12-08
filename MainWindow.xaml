@@ -338,6 +338,12 @@
                                     <TextBlock Style="{StaticResource SettingDesc}" Text="Right-click any program, shortcut or folder and choose Add to EDASH. On Windows 11 it's under Show more options." />
                                 </StackPanel>
                             </DockPanel>
+                            <Border Style="{StaticResource RowDivider}" />
+                            <StackPanel Margin="0,12">
+                                <TextBlock Style="{StaticResource SettingTitle}" Text="Open on" />
+                                <TextBlock Style="{StaticResource SettingDesc}" Text="Which monitor the window opens on. Where I left it remembers the last spot, size and whether it was maximized." />
+                                <WrapPanel x:Name="OpenOnPills" Margin="0,10,0,0" />
+                            </StackPanel>
                             </StackPanel>
                         </Border>
 

@@ -7,6 +7,11 @@ public class AppSettings
 {
     public double Width { get; set; } = 1100;
     public double Height { get; set; } = 700;
+    /// <summary>Monitor the window opens on (Windows device name), or "" to open wherever it was left.</summary>
+    public string OpenOn { get; set; } = "";
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public bool WindowMaximized { get; set; }
     public string TileSize { get; set; } = "M";   // S, M, L
     public string SortMode { get; set; } = "Name"; // Name, Used, Recent
     public bool SidebarPinned { get; set; }

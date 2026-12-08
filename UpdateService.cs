@@ -31,6 +31,8 @@ public sealed class UpdateService
     public bool IsInstalled => manager?.IsInstalled == true;
     public bool UpdateReady => ready != null;
     public bool Busy => busy;
+    /// <summary>When the last check started, so opening the window doesn't check again every time.</summary>
+    public DateTime LastChecked { get; private set; }
     public string Status { get; private set; }
 
     public string Version =>
@@ -45,6 +47,7 @@ public sealed class UpdateService
     {
         if (manager == null || !IsInstalled || busy || ready != null) return;
         busy = true;
+        LastChecked = DateTime.Now;
         Status = "Checking for updates…";
         Changed?.Invoke();
         try
@@ -60,7 +63,7 @@ public sealed class UpdateService
                 Changed?.Invoke();
                 await manager.DownloadUpdatesAsync(info);
                 ready = info;
-                Status = $"Version {info.TargetFullRelease.Version} is ready. It installs the next time EDASH is hidden or restarted.";
+                Status = $"Version {info.TargetFullRelease.Version} is ready. EDASH restarts to install it.";
             }
         }
         catch (Exception ex)
