@@ -33,5 +33,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.0" />
     <!-- Newer native SQLite than Microsoft.Data.Sqlite pulls in by default (fixes a reported vulnerability) -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" />
+    <!-- Shows custom widgets (HTML pages); the composition control draws inside our window, so board zoom works -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
   </ItemGroup>
 </Project>

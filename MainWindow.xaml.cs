@@ -42,6 +42,7 @@ public partial class MainWindow : Window, IDashboardHost
     {
         data = Storage.Load();
         discord = new DiscordVoice(data.Settings, Save);
+        InitCustomWidgets();
         discord.Changed += () => { foreach (var w in AllCards().OfType<DiscordWidget>()) w.Update(); };
         data.Settings.UpgradeLook();
         // See-through (no blur) needs a layered window, which Windows only allows before the window first appears.
@@ -493,6 +494,7 @@ public partial class MainWindow : Window, IDashboardHost
             "steam" => new SteamWidget(w),
             "discord" => new DiscordWidget(w, discord),
             "sites" => new SitesWidget(w),
+            "custom" => new CustomWidget(w),
             _ => new ClockWidget(w)
         };
         switch (card)
@@ -968,9 +970,16 @@ public partial class MainWindow : Window, IDashboardHost
 
     // ----- widgets
 
-    public void AddWidget(string type, string pageId)
+    public void ShowWidgetGallery(string pageId)
     {
-        var info = type switch
+        if (WidgetGalleryWindow.Pick(this) is { } choice) AddWidget(choice.Type, pageId, choice.CustomId);
+    }
+
+    public void AddWidget(string type, string pageId, string? customId = null)
+    {
+        var custom = type == "custom" && customId != null ? CustomWidgetLibrary.Find(customId) : null;
+        if (type == "custom" && custom == null) return;
+        var info = custom != null ? new WidgetInfo { Cols = custom.Width, Rows = custom.Height, CustomId = custom.Id } : type switch
         {
             "media" => new WidgetInfo { Cols = 4, Rows = 1 },
             "hardware" => new WidgetInfo { Cols = 7, Rows = 3 },
@@ -1115,6 +1124,15 @@ public partial class MainWindow : Window, IDashboardHost
                 if (sitesCache.GetValueOrDefault(sites.Info.Id).Sites?.FirstOrDefault(t => t.Url == action[4..]) is { } site)
                     AddWebsiteEntry(site.Url, site.Name, DefaultGroup());
                 return;
+            case (CustomWidget custom, "reload"):
+                foreach (var v in CustomWidgetView.For(custom.Info)) v.Reload();
+                return;
+            case (CustomWidget custom, "devtools"):
+                foreach (var v in CustomWidgetView.For(custom.Info)) { v.DevTools(); break; }
+                return;
+            case (CustomWidget custom, "folder"):
+                CustomWidgetLibrary.OpenFolder(custom.Info.CustomId);
+                return;
             case (DiscordWidget, "connect"):
                 if (discord.IsSetUp) _ = discord.ConnectAsync(interactive: true); else SetUpDiscord();
                 return;
@@ -1229,6 +1247,28 @@ public partial class MainWindow : Window, IDashboardHost
             catch (Exception ex) { Log.Error("Open site", ex); }
         }
         OpenUrl(url);
+    }
+
+    // ----- custom widgets (HTML pages in the Widgets folder)
+
+    void InitCustomWidgets()
+    {
+        CustomWidgetLibrary.Load();
+        CustomWidgetView.Save = Save;
+        CustomWidgetView.Open = target =>
+        {
+            if (target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                OpenUrl(target);
+            else
+                try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose(); }
+                catch (Exception ex) { ShowToast($"Couldn't open {target}: {ex.Message}"); }
+        };
+        // Saving a widget's files reloads it on the board straight away.
+        CustomWidgetLibrary.FilesChanged += ids =>
+        {
+            foreach (var c in AllCards().OfType<CustomWidget>()) c.DefinitionChanged();
+            CustomWidgetView.ReloadChanged(ids);
+        };
     }
 
     // ----- Discord call
@@ -2534,6 +2574,7 @@ public partial class MainWindow : Window, IDashboardHost
     {
         var s = data.Settings;
         ThemeManager.Apply(s);
+        CustomWidgetView.ThemeChanged();
         if (s.BackgroundStyle == "Transparent")
         {
             // A dark tint over whatever shows through. Never fully clear: Windows lets clicks fall through

@@ -890,6 +890,33 @@
             </Border>
         </DataTemplate>
 
+        <!-- Dashboard: a widget someone made (an HTML page from the Widgets folder) -->
+        <DataTemplate DataType="{x:Type local:CustomWidget}">
+            <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"
+                    ContextMenuOpening="Card_ContextMenuOpening"
+                    AllowDrop="True" DragOver="Card_DragOver" DragLeave="Card_DragLeave" Drop="Card_Drop"
+                    Cursor="SizeAll"
+                    PreviewMouseLeftButtonDown="Card_PreviewMouseLeftButtonDown" PreviewMouseMove="Card_PreviewMouseMove"
+                    PreviewMouseLeftButtonUp="Card_PreviewMouseLeftButtonUp" LostMouseCapture="Card_LostMouseCapture">
+                <Border.ContextMenu>
+                    <ContextMenu />
+                </Border.ContextMenu>
+                <Grid Height="{Binding ContentHeight}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource SubTextBrush}" Margin="4,0,0,4" TextTrimming="CharacterEllipsis" />
+                        <Grid>
+                            <local:CustomWidgetView Cursor="Arrow" />
+                            <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
+                                       Margin="10,0" Foreground="{DynamicResource DangerBrush}" IsHitTestVisible="False" />
+                        </Grid>
+                    </DockPanel>
+                    <Thumb Style="{StaticResource ResizeGrip}" DragStarted="IslandGrip_DragStarted"
+                           DragDelta="IslandGrip_DragDelta" DragCompleted="IslandGrip_DragCompleted" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
         <!-- Dashboard: the Discord voice call you're in -->
         <DataTemplate DataType="{x:Type local:DiscordWidget}">
             <Border Style="{StaticResource CardBorder}" Width="{Binding PixelWidth}"

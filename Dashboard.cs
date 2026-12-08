@@ -60,6 +60,9 @@ public class WidgetInfo : IslandLayout
     public string SteamKey { get; set; } = "";
     // Most visited sites: which browser's history ("" = the default browser)
     public string Browser { get; set; } = "";
+    // A widget from the Widgets folder: its folder name, and what it saved with edash.storage
+    public string CustomId { get; set; } = "";
+    public Dictionary<string, string> CustomData { get; set; } = new();
 }
 
 /// <summary>The "+N more" tile shown when a group has more programs than fit.</summary>

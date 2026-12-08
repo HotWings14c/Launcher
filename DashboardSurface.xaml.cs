@@ -40,7 +40,9 @@ public interface IDashboardHost
     void NewGroup(string pageId);
     void AddProgram();
     void AddWebsite(string group);
-    void AddWidget(string type, string pageId);
+    void AddWidget(string type, string pageId, string? customId = null);
+    /// <summary>Opens the widget gallery to add a built-in or custom widget to that page.</summary>
+    void ShowWidgetGallery(string pageId);
     void RemoveWidget(WidgetCard widget);
     void WidgetAction(WidgetCard widget, string action);
 
@@ -312,17 +314,7 @@ public partial class DashboardSurface : UserControl
 
     void AddWidgetItems(ItemsControl menu)
     {
-        var widgets = SubMenu("Add widget", "");
-        foreach (var (type, name, glyph) in new[]
-        {
-            ("clock", "Clock", ""), ("weather", "Weather", ""), ("media", "Media controls", ""),
-            ("hardware", "Hardware monitor", ""), ("network", "Network speed", ""), ("disk", "Disk space", ""),
-            ("mixer", "Volume mixer", ""), ("notes", "Notes", ""), ("todo", "To-do list", ""),
-            ("calendar", "Calendar", "\uE787"), ("timer", "Timer", "\uE916"), ("clipboard", "Clipboard history", "\uE77F"),
-            ("steam", "Steam friends", "\uE7FC"), ("discord", "Discord call", "\uE767"), ("sites", "Most visited sites", "\uE774")
-        })
-            widgets.Items.Add(Item(name, glyph, () => Host?.AddWidget(type, PageId)));
-        menu.Items.Add(widgets);
+        menu.Items.Add(Item("Add widget…", "\uE710", () => Host?.ShowWidgetGallery(PageId)));
     }
 
     void AddColorItems(ItemsControl menu, DashboardCard card)
@@ -457,6 +449,11 @@ public partial class DashboardSurface : UserControl
                 }
                 else menu.Items.Add(Item("Connect Steam account…", "\uE77B", () => Host?.WidgetAction(steam, "connect"), bold: true));
                 break;
+            case CustomWidget custom:
+                menu.Items.Add(Item("Reload", "\uE72C", () => Host?.WidgetAction(custom, "reload")));
+                menu.Items.Add(Item("Open its folder", "\uE838", () => Host?.WidgetAction(custom, "folder")));
+                menu.Items.Add(Item("Developer tools", "\uEC7A", () => Host?.WidgetAction(custom, "devtools")));
+                break;
             case DiscordWidget discord:
                 if (discord.ButtonText == "Set up")
                     menu.Items.Add(Item("Set up Discord…", "\uE713", () => Host?.WidgetAction(discord, "setup"), bold: true));
@@ -559,7 +556,8 @@ public partial class DashboardSurface : UserControl
         // A locked layout can't be moved, but a single program card can still be clicked to open it.
         if (e.ClickCount > 1 || (Locked && Context<DashboardCard>(sender) is not AppCard) ||
             IsInside<Thumb>(e.OriginalSource) || IsInside<ButtonBase>(e.OriginalSource) ||
-            IsInside<TextBoxBase>(e.OriginalSource) || IsInside<Slider>(e.OriginalSource))
+            IsInside<TextBoxBase>(e.OriginalSource) || IsInside<Slider>(e.OriginalSource) ||
+            IsInside<CustomWidgetView>(e.OriginalSource)) // a custom widget's page handles its own clicks
         {
             dragCandidate = null;
             return;

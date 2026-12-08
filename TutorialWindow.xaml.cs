@@ -59,7 +59,7 @@ public partial class TutorialWindow : Window
                 new[]
                 {
                     new Tip("", "Right-click an empty spot and choose Add widget."),
-                    new Tip("", "Pick from a clock, calendar, timer, most visited sites, weather, media controls, hardware monitor, network speed, disk space, volume mixer, notes, to-do list, clipboard history, Steam friends and your Discord call."),
+                    new Tip("", "Pick from a clock, calendar, timer, most visited sites, weather, media controls, hardware monitor, network speed, disk space, volume mixer, notes, to-do list, clipboard history, Steam friends and your Discord call. You can also make your own with a little HTML."),
                     new Tip("", "Right-click a widget for its own options."),
                 }),
             new Step("", "Find anything fast",
