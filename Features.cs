@@ -173,6 +173,8 @@ public static class Backup
     /// <summary>Saves a dated copy of apps.json (plus the background picture). Keeps the newest 20.</summary>
     public static string Create()
     {
+        // Never back up a damaged file: it would push good backups out of the newest 20.
+        if (!IsValid(Storage.FilePath)) throw new IOException("Your current data can't be read, so it wasn't backed up.");
         Directory.CreateDirectory(Folder);
         var stamp = DateTime.Now.ToString("yyyy-MM-dd HHmm");
         var target = Path.Combine(Folder, $"Launcher backup {stamp}.json");

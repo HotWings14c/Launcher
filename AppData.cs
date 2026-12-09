@@ -119,19 +119,61 @@ public static class Storage
     public static readonly string FilePath = System.IO.Path.Combine(Folder, "apps.json");
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
+    /// <summary>Set when apps.json was damaged and the data came from the previous save or a backup instead.</summary>
+    public static string? RecoveredFrom { get; private set; }
+
     public static AppData Load()
     {
+        if (TryRead(FilePath, out var data)) return data;
+
+        if (File.Exists(FilePath))
+        {
+            // Keep the damaged file (a sudden power cut can leave it blank) instead of silently losing it.
+            var damaged = FilePath + $".damaged-{DateTime.Now:yyyyMMdd-HHmmss}";
+            try { File.Copy(FilePath, damaged, true); } catch { }
+            Log.Warn($"apps.json couldn't be read; kept it as {Path.GetFileName(damaged)}");
+        }
+
+        // Fall back to the previous save, then the newest backup that reads correctly.
+        foreach (var candidate in RecoveryCandidates())
+            if (TryRead(candidate, out data))
+            {
+                RecoveredFrom = candidate;
+                Log.Warn("Recovered data from " + candidate);
+                try { Save(data); } catch (Exception ex) { Log.Error("Saving recovered data", ex); }
+                return data;
+            }
+
+        return new AppData();
+    }
+
+    static IEnumerable<string> RecoveryCandidates()
+    {
+        yield return FilePath + ".prev";
+        List<string> backups;
+        try { backups = Directory.EnumerateFiles(Backup.Folder, "Launcher backup *.json").OrderByDescending(f => f).ToList(); }
+        catch { yield break; }
+        foreach (var b in backups) yield return b;
+    }
+
+    static bool TryRead(string file, out AppData data)
+    {
+        data = new AppData();
         try
         {
-            if (!File.Exists(FilePath)) return new AppData();
-            var json = File.ReadAllText(FilePath);
+            if (!File.Exists(file)) return false;
+            var json = File.ReadAllText(file);
             using var doc = JsonDocument.Parse(json);
 
             // Version 1 files were a plain list of programs.
             if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                return new AppData { Apps = JsonSerializer.Deserialize<List<AppEntry>>(json, Options) ?? new() };
+            {
+                data = new AppData { Apps = JsonSerializer.Deserialize<List<AppEntry>>(json, Options) ?? new() };
+                return true;
+            }
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
 
-            var data = JsonSerializer.Deserialize<AppData>(json, Options) ?? new AppData();
+            data = JsonSerializer.Deserialize<AppData>(json, Options) ?? new AppData();
             data.Apps ??= new();
             data.Categories ??= new();
             data.Settings ??= new();
@@ -140,21 +182,37 @@ public static class Storage
             data.Pages ??= new();
             if (data.Pages.Count == 0) data.Pages.Add(new PageInfo { Id = "home", Name = "Home" });
             data.DashboardOrder ??= new();
-            return data;
+            return true;
         }
         catch
         {
-            // Keep a copy of an unreadable file instead of silently losing it.
-            try { File.Copy(FilePath, FilePath + ".bak", true); } catch { }
-            return new AppData();
+            data = new AppData();
+            return false;
         }
     }
 
+    /// <summary>
+    /// Writes the new data to a temporary file, makes sure it's really on the disk (not just in memory, where a
+    /// power cut would lose it), then swaps it in, keeping the last good version as apps.json.prev.
+    /// </summary>
     public static void Save(AppData data)
     {
         Directory.CreateDirectory(Folder);
         var tmp = FilePath + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(data, Options));
+        using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.WriteThrough))
+        {
+            JsonSerializer.Serialize(stream, data, Options);
+            stream.Flush(flushToDisk: true);
+        }
+        if (File.Exists(FilePath))
+        {
+            try
+            {
+                File.Replace(tmp, FilePath, FilePath + ".prev", ignoreMetadataErrors: true);
+                return;
+            }
+            catch (IOException) { } // e.g. a damaged apps.json; just put the new one in place
+        }
         File.Move(tmp, FilePath, true);
     }
 }

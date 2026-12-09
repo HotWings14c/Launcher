@@ -114,6 +114,8 @@ public partial class MainWindow : Window, IDashboardHost
         WindowStartupLocation = WindowStartupLocation.Manual; // placed in PlaceWindow()
         LocationChanged += (_, _) => RememberPlacement();
         Loaded += (_, _) => { if (data.Settings.WindowMaximized) WindowState = WindowState.Maximized; };
+        if (Storage.RecoveredFrom is { } recovered)
+            Loaded += (_, _) => ShowToast($"Your EDASH data file was damaged (usually by a sudden shutdown), so it was restored from {System.IO.Path.GetFileName(recovered)}.");
         sortMode = data.Settings.SortMode;
         ApplyTileSize(data.Settings.TileSize);
         (sortMode switch { "Used" => SortUsed, "Recent" => SortRecent, _ => SortName }).IsChecked = true;
